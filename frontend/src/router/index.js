@@ -3,10 +3,14 @@ import { homeForRole } from '../auth/roles'
 import { useAuthStore } from '../stores/auth'
 import MainLayout from '../layouts/MainLayout.vue'
 import AdminHomeView from '../views/AdminHomeView.vue'
+import ClassesView from '../views/admin/ClassesView.vue'
+import CoursesView from '../views/admin/CoursesView.vue'
 import LoginView from '../views/LoginView.vue'
 import NotFoundView from '../views/NotFoundView.vue'
 import StudentHomeView from '../views/StudentHomeView.vue'
+import StudentsView from '../views/admin/StudentsView.vue'
 import TeacherHomeView from '../views/TeacherHomeView.vue'
+import UserAccountsView from '../views/admin/UserAccountsView.vue'
 
 const routes = [
   {
@@ -19,7 +23,13 @@ const routes = [
     path: '/admin',
     component: MainLayout,
     meta: { roles: ['ADMIN'] },
-    children: [{ path: '', name: 'admin-home', component: AdminHomeView }]
+    children: [
+      { path: '', name: 'admin-home', component: AdminHomeView },
+      { path: 'students', name: 'admin-students', component: StudentsView },
+      { path: 'classes', name: 'admin-classes', component: ClassesView },
+      { path: 'courses', name: 'admin-courses', component: CoursesView },
+      { path: 'users', name: 'admin-users', component: UserAccountsView }
+    ]
   },
   {
     path: '/teacher',

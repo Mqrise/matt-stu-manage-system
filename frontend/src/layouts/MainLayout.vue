@@ -1,7 +1,8 @@
 <script setup>
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ROLE_LABELS, menusForRole } from '../auth/roles'
+import PasswordChangeDialog from '../components/PasswordChangeDialog.vue'
 import { useAuthStore } from '../stores/auth'
 
 const auth = useAuthStore()
@@ -10,6 +11,7 @@ const router = useRouter()
 
 const roleLabel = computed(() => ROLE_LABELS[auth.user?.role] || '')
 const menus = computed(() => menusForRole(auth.user?.role))
+const passwordDialogVisible = ref(false)
 
 function signOut() {
   auth.signOut()
@@ -30,13 +32,17 @@ function signOut() {
     <el-container>
       <el-header class="header">
         <span class="account">{{ roleLabel }} · {{ auth.user?.name }}</span>
-        <el-button link type="primary" @click="signOut">退出登录</el-button>
+        <div>
+          <el-button link type="primary" @click="passwordDialogVisible = true">修改密码</el-button>
+          <el-button link type="primary" @click="signOut">退出登录</el-button>
+        </div>
       </el-header>
       <el-main>
         <router-view />
       </el-main>
     </el-container>
   </el-container>
+  <PasswordChangeDialog v-model="passwordDialogVisible" />
 </template>
 
 <style scoped>

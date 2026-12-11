@@ -2,7 +2,8 @@
 
 单校、单实例的学生管理系统：后端提供 REST API，前端提供 Web 界面，管理员、教师、学生三种角色各用一套工作界面。
 
-**当前状态：工单 01（工程骨架与测试基座）、02（登录与角色路由）已完成，业务功能尚未开始实现。**
+**当前状态：工单 01（工程骨架与测试基座）、02（登录与角色路由）、03（班级与学生管理）、04（用户账号管理）、05（课程与学期）已完成。**
+
 需求范围见[规格](.scratch/student-management/spec.md)，逐张工单在[工单目录](.scratch/student-management/issues/)。
 
 ## 环境前提
@@ -21,7 +22,7 @@
 每步都有完成标准，四步全过说明本地环境可用。
 
 1. **准备数据库**：`mysql -uroot -p123456 -e "CREATE DATABASE IF NOT EXISTS student_management DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci; select 1"` 返回结果即成功。库不存在时这一步会建出来，已存在则无副作用；建表交给 Flyway，不要手动建业务表。
-2. **跑后端测试**：`cd backend` 后 `mvn test`，18 条集成测试全绿，日志出现 `Successfully applied 3 migrations`（空库首次执行时）。
+2. **跑后端测试**：`cd backend` 后 `mvn test`，65 条集成测试全绿，日志出现 `Successfully applied 8 migrations`（空库首次执行时）。
 3. **起后端**：`mvn spring-boot:run`，`curl http://localhost:8080/api/health` 返回 `{"status":"UP"}`。
 4. **起前端**：`cd frontend` 后 `npm install` 与 `npm run dev`，浏览器打开 `http://localhost:5173` 能看到登录页，用 `admin` / `123456` 登录进入管理员工作台。
 
@@ -44,7 +45,7 @@ docs/  agents 约定与 ADR
 02 → 10（注销与令牌即时失效，待评估）
 ```
 
-**工单 01、02 已完成**。下一步从 03（班级与学生管理）、04（用户账号管理）、05（课程与学期）中的任意一张开始，三者可以并行（04 已由 02 解除阻塞）。工单 10 为新增需求，需先评估方案，不阻塞上述三张。
+**工单 01–05 已完成**。下一步是 06（开课管理），它只依赖已完成的 05；随后 07 → 08，09 依赖 04 与 08。工单 10 为新增需求，需先评估方案，不阻塞上述工单。
 
 ## 交接要点
 
@@ -68,6 +69,19 @@ docs/  agents 约定与 ADR
 - **角色默认页目前是占位页**（`/admin`、`/teacher`、`/student`）。后续工单把新页面登记到 `frontend/src/auth/roles.js` 的菜单表，并用路由 `meta.roles` 声明可访问角色。
 - **目前只预置管理员账号**。教师、学生角色的菜单过滤与越权拦截要等完整种子脚本或工单 04 新增账号后才能人工验收。
 - **退出登录目前只清空前端凭证**，服务端不做失效处理，旧 token 在有效期内仍可用。注销接口与令牌即时失效见工单 10（待评估）。
+
+### 工单 03–05 留下的取舍
+
+- **新增迁移 V4–V8**：`V4__class.sql`（`classroom`，避开 `class` 关键字）、`V5__student.sql`、`V6__course.sql`、`V7__term.sql`、`V8__class_grade_and_head_teacher.sql`（班级补充年级与班主任）。已在旧库上顺序执行，`mvn test` 与 `mvn spring-boot:run` 都会自动迁移。
+- **权限分两类**：班级增删改与列表、学生列表与写操作、用户账号管理统一 `@RequireRole(ADMIN)`；班级详情额外放行给该班级的学生本人；课程与学期的读接口对所有已登录角色开放，写接口用方法级 `@RequireRole(ADMIN)` 收紧。方法级注解优先于类级，新增接口时注意别被类级注解误伤。
+- **学生详情放开给学生本人**：服务层比对 `student.user_account_id` 与当前账号 id，不匹配返回 403。教师读取学生档案与班级详情目前同样是 403，数据范围控制留到工单 06/07。
+- **删除学生时同步禁用关联账号**，否则已归档学生仍可登录；学生与账号的绑定字段 `user_account_id` 在新增/编辑接口中直接透传，前端暂不暴露。
+- **唯一键不含软删除**：`student_no`、`classroom.name`、`course.code`、`term.name` 的唯一键覆盖已软删除行，删除后用同样的值重建会返回 409。若要允许复用，需要改成「未删除行唯一」的写法（例如唯一键加上 `deleted` 或改用应用层校验）。
+- **分页基座 `PageQuery` 已被真实接口使用**，`ProjectSkeletonApiTest` 里的分页探针仍在（仍计入 10 条骨架测试），可以后续清理。
+- **班级列表的学生数是逐行统计**，分页 10 条时是 10 次 count 查询；数据量上来后应改成一次 `group by` 聚合。
+- **前端新增四个管理页**：`StudentsView.vue`、`ClassesView.vue`、`CoursesView.vue`（课程/学期两个 tab）、`UserAccountsView.vue`，并填充了顶栏的「修改密码」对话框。菜单与路由在 02 已登记，本次只是替换占位组件。
+- **测试总量 65 条**：`AuthApiTest` 8、`ClassroomStudentApiTest` 19、`CourseTermApiTest` 14、`UserAccountApiTest` 14、`ProjectSkeletonApiTest` 10。集成测试共用开发库 `student_management`，靠 `@Transactional` 回滚隔离，不要在其中写不可回滚的 DDL。
+- **规格里的「排序字段走白名单」尚未实现**：四个列表接口都固定按 id 升序，没有排序参数。工单 03–05 未要求排序，交给后续需要排序的页面（成绩、选课）一并落地，验收时按 400 处理非法排序字段。
 
 ## 文档索引
 

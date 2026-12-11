@@ -16,6 +16,10 @@ export function homeForRole(role) {
 
 const MENUS = [
   { path: '/admin', label: '管理工作台', roles: ['ADMIN'] },
+  { path: '/admin/students', label: '学生管理', roles: ['ADMIN'] },
+  { path: '/admin/classes', label: '班级管理', roles: ['ADMIN'] },
+  { path: '/admin/courses', label: '课程与学期', roles: ['ADMIN'] },
+  { path: '/admin/users', label: '用户账号', roles: ['ADMIN'] },
   { path: '/teacher', label: '我的开课', roles: ['TEACHER'] },
   { path: '/student', label: '我的选课', roles: ['STUDENT'] }
 ]

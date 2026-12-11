@@ -1,9 +1,12 @@
 package com.example.studentmanagement.common.web;
 
 import com.example.studentmanagement.common.api.ApiError;
+import com.example.studentmanagement.common.exception.ConflictException;
+import com.example.studentmanagement.common.exception.ForbiddenException;
 import com.example.studentmanagement.common.exception.ResourceNotFoundException;
 import com.example.studentmanagement.common.exception.UnauthorizedException;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.BindException;
@@ -38,6 +41,25 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ApiError> handleUnauthorized(UnauthorizedException ex) {
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                 .body(new ApiError("UNAUTHORIZED", ex.getMessage(), null));
+    }
+
+    /**
+     * 已登录但角色或数据范围不允许访问。
+     */
+    @ExceptionHandler(ForbiddenException.class)
+    public ResponseEntity<ApiError> handleForbidden(ForbiddenException ex) {
+        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                .body(new ApiError("FORBIDDEN", ex.getMessage(), null));
+    }
+
+    /**
+     * 唯一键重复或业务状态冲突，例如删除仍有学生的班级。
+     */
+    @ExceptionHandler({ConflictException.class, DuplicateKeyException.class})
+    public ResponseEntity<ApiError> handleConflict(Exception ex) {
+        String message = ex instanceof ConflictException ? ex.getMessage() : "数据已存在";
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(new ApiError("CONFLICT", message, null));
     }
 
     /**
