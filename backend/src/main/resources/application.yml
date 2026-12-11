@@ -32,3 +32,9 @@ mybatis-plus:
 logging:
   level:
     com.example.studentmanagement: info
+
+app:
+  jwt:
+    # 本地开发默认值仅供练手；部署前通过环境变量覆盖
+    secret: ${JWT_SECRET:student-management-dev-secret-change-me-32bytes}
+    expiration-hours: 2

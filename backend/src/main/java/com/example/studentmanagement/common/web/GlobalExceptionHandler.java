@@ -2,6 +2,7 @@ package com.example.studentmanagement.common.web;
 
 import com.example.studentmanagement.common.api.ApiError;
 import com.example.studentmanagement.common.exception.ResourceNotFoundException;
+import com.example.studentmanagement.common.exception.UnauthorizedException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -28,6 +29,15 @@ public class GlobalExceptionHandler {
         String message = ex instanceof ResourceNotFoundException ? ex.getMessage() : "请求的资源不存在";
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
                 .body(new ApiError("NOT_FOUND", message, null));
+    }
+
+    /**
+     * 未登录、凭证无效或已过期。登录失败也使用该状态码与统一文案。
+     */
+    @ExceptionHandler(UnauthorizedException.class)
+    public ResponseEntity<ApiError> handleUnauthorized(UnauthorizedException ex) {
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                .body(new ApiError("UNAUTHORIZED", ex.getMessage(), null));
     }
 
     /**

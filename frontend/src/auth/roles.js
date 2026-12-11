@@ -1,0 +1,25 @@
+export const ROLE_HOME = {
+  ADMIN: '/admin',
+  TEACHER: '/teacher',
+  STUDENT: '/student'
+}
+
+export const ROLE_LABELS = {
+  ADMIN: '管理员',
+  TEACHER: '教师',
+  STUDENT: '学生'
+}
+
+export function homeForRole(role) {
+  return ROLE_HOME[role] || '/login'
+}
+
+const MENUS = [
+  { path: '/admin', label: '管理工作台', roles: ['ADMIN'] },
+  { path: '/teacher', label: '我的开课', roles: ['TEACHER'] },
+  { path: '/student', label: '我的选课', roles: ['STUDENT'] }
+]
+
+export function menusForRole(role) {
+  return MENUS.filter((menu) => menu.roles.includes(role))
+}
