@@ -3,8 +3,8 @@ package com.example.studentmanagement.common.api;
 import lombok.Getter;
 import lombok.Setter;
 
-import javax.validation.constraints.Max;
-import javax.validation.constraints.Min;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 
 /**
  * 列表接口共用的分页参数：page 从 1 开始，size 默认 20、上限 100。

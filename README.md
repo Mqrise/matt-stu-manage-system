@@ -9,10 +9,10 @@
 
 | 项     | 要求   | 说明                                                                                         |
 | ----- | ---- | ------------------------------------------------------------------------------------------ |
-| JDK   | 8    | Maven 必须指向 JDK 8                                                                           |
+| JDK   | 17   | Maven 必须指向 JDK 17（本机 `JAVA_HOME` 指向 jdk17）                                              |
 | Maven | 3.8+ | 本机 3.8.8                                                                                   |
 | MySQL | 8.x  | 库 `student_management`，连接信息见 [application.yml](backend/src/main/resources/application.yml) |
-| Node  | 22   | Vite 5 要求 Node 18+                                                                         |
+| Node  | 24   | 本机 24.15.0，Vite 5 要求 Node 18+                                                             |
 
 开发期端口：后端 8080，前端 5173。CORS 只放行 `http://localhost:5173`。
 
@@ -47,7 +47,7 @@ docs/  agents 约定与 ADR
 
 ## 交接要点：工单 01 留下的取舍
 
-- **Flyway 版本被显式覆盖为 9.16.3**。Spring Boot 2.7.18 默认管理 Flyway 8.5.13，规格要求 9，因此 pom 里用 `flyway.version` 覆盖。实测 9.16.3 与 Boot 2.7 组合可用。
+- **后端已升级到 Spring Boot 3.3.13 + Java 17**。Boot 3.3 自带 Flyway 10.10.0，不再覆盖 `flyway.version`；MyBatis-Plus 改用 `mybatis-plus-spring-boot3-starter`；`javax.*` 导入已迁移为 `jakarta.*`。升级后 `mvn test` 10 条测试仍全绿。
 - **基线迁移 `V1__baseline.sql` 只建版本基线**（`SELECT 1`）。业务表按工单各自建表，例如用户账号表属于工单 02，不要集中到 V1。
 - **为让未知路径也返回统一 404**，`application.yml` 里设了 `spring.mvc.throw-exception-if-no-handler-found=true` 与 `spring.web.resources.add-mappings=false`。后半句会关掉静态资源映射，**工单 09 做 jar 内前端托管时必须重新调整**。
 - **分页基座 `PageQuery` 目前没有真实使用者**，解析与校验由测试内的探针接口验证；工单 03 的第一个列表接口落地后，探针可以删掉。

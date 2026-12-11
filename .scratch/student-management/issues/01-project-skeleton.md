@@ -19,11 +19,12 @@
 
 ### 实现记录
 
-- 后端位于 `backend/`：Spring Boot 2.7.18 + MyBatis-Plus 3.5.5 + Flyway 9.16.3 + MySQL Connector/J 8.0.33，入口类 `StudentManagementApplication`。
+- 后端位于 `backend/`：Spring Boot 3.3.13 + MyBatis-Plus 3.5.5（`mybatis-plus-spring-boot3-starter`）+ Flyway 10.10.0 + MySQL Connector/J 8.0.33，Java 17，入口类 `StudentManagementApplication`。
+- 校验注解与测试使用 `jakarta.validation.*`（Spring Boot 3 起不再使用 `javax.validation.*`）。
 - 基线迁移 `V1__baseline.sql` 只建立 Flyway 版本基线（`SELECT 1`），各业务表由后续工单自己的迁移文件创建，避免工单之间互相阻塞。
 - 统一错误响应由 `GlobalExceptionHandler` 承担，覆盖业务资源不存在（`ResourceNotFoundException`）、未知路径（`NoHandlerFoundException`）、参数校验失败与参数类型错误，兜底 500 不泄露堆栈。
 - 分页参数封装为 `PageQuery`（`page` 最小 1，`size` 默认 20、范围 1–100，越界或类型错误返回 400）。本工单尚无真实列表接口，参数解析与校验通过测试内的探针接口验证。
 - 为让未知路径也返回统一响应体，配置了 `spring.mvc.throw-exception-if-no-handler-found=true` 与 `spring.web.resources.add-mappings=false`。工单 09 做静态资源托管时需要重新调整这两项。
 - 数据库只建了一个库 `student_management`，开发与测试共用，集成测试通过事务回滚隔离数据。
-- 环境：Node 10 已替换为 Node 22.24.0，安装路径保持原路径 `E:\java_study_tarining\java_env\nodeJs`；旧的 `nodeJs-old10` 里 `node.exe` 仍被 Trae 进程占用，需重启 IDE 后删除。
-- 验证结果：`mvn test` 10 条测试全部通过；`mvn spring-boot:run` 启动后 `GET /api/health` 返回 200，未知路径返回 404 统一响应体；`npm run dev` 在 5173 端口正常启动。
+- 环境：JDK 17.0.7（`JAVA_HOME=E:\java_develop\develop_env\jdk17`）、Maven 3.8.8、Node 24.15.0、MySQL 8.4.5。
+- 验证结果：升级到 Spring Boot 3.3.13 / Java 17 / Node 24 后重跑，`mvn test` 10 条测试全部通过；`mvn spring-boot:run` 启动后 `GET /api/health` 返回 200，未知路径返回 404 统一响应体；`npm run build` 在 Node 24 下构建成功，`npm run dev` 在 5173 端口正常启动。

@@ -49,8 +49,8 @@ Status: ready-for-agent
 
 ### 技术栈与仓库结构
 
-- 后端：Java 8、Spring Boot 2.7.18、MyBatis-Plus 3.5.x、Flyway 9、MySQL 8、Maven。
-- 前端：Vue 3、Vite、Element Plus、Pinia、axios，Node 22。
+- 后端：Java 17、Spring Boot 3.3.13、MyBatis-Plus 3.5.x、Flyway 10、MySQL 8、Maven。
+- 前端：Vue 3、Vite、Element Plus、Pinia、axios，Node 24。
 - 单仓库双目录：`backend/` 与 `frontend/`，共享一个 git 仓库。
 - 开发期后端 8080、前端 5173，后端 CORS 仅放行 `http://localhost:5173`；交付期前端构建产物由 Spring Boot 静态资源托管，打成单个 jar。
 
@@ -147,6 +147,6 @@ Status: ready-for-agent
 
 - UI 基线为一次性原型 `prototype/student-management-full-prototype.html`，仅作为主参考来源，不直接晋级为生产代码。
 - 领域术语以 `GLOSSARY.md` 为准；「课程与开课分离」的背景见 `docs/adr/0001-course-and-offering.md`。
-- 本机默认 Java 为 8，需确认 Maven 使用 JDK 8；MySQL 8 已安装；前端需先安装 Node 22。
+- 本机默认 Java 为 17（`JAVA_HOME` 指向 jdk17），Maven 3.8.8 已使用该 JDK；MySQL 8 已安装；前端需先安装 Node 24。
 - 仓库尚未初始化 git，动工前先 `git init`。
 - 规格与原型冲突时以本规格为准。
