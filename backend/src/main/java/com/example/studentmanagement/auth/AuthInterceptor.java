@@ -24,11 +24,16 @@ public class AuthInterceptor implements HandlerInterceptor {
     /** 请求属性名，控制器用 @RequestAttribute 读取当前账号。 */
     public static final String CURRENT_USER = "currentUser";
 
+    /** 请求属性名，控制器用 @RequestAttribute 读取当前凭证内容（注销时需要 jti 与到期时刻）。 */
+    public static final String CURRENT_TOKEN = "currentToken";
+
     private static final String BEARER_PREFIX = "Bearer ";
 
     private final JwtService jwtService;
 
     private final AuthService authService;
+
+    private final RevokedTokenService revokedTokenService;
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
@@ -42,14 +47,18 @@ public class AuthInterceptor implements HandlerInterceptor {
         }
 
         String token = header.substring(BEARER_PREFIX.length()).trim();
-        String username = jwtService.parseUsername(token);
-        UserAccount account = authService.findActiveAccount(username);
+        ParsedToken parsedToken = jwtService.parse(token);
+        if (revokedTokenService.isRevoked(parsedToken.jti())) {
+            throw new UnauthorizedException("登录凭证已失效，请重新登录");
+        }
+        UserAccount account = authService.findActiveAccount(parsedToken.username());
         AuthenticatedUser user = new AuthenticatedUser(
                 account.getId(),
                 account.getUsername(),
                 account.getDisplayName(),
                 account.getRole());
         request.setAttribute(CURRENT_USER, user);
+        request.setAttribute(CURRENT_TOKEN, parsedToken);
         checkRole(handler, user);
         return true;
     }
