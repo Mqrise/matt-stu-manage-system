@@ -5,10 +5,13 @@ import MainLayout from '../layouts/MainLayout.vue'
 import AdminHomeView from '../views/AdminHomeView.vue'
 import ClassesView from '../views/admin/ClassesView.vue'
 import CoursesView from '../views/admin/CoursesView.vue'
+import GradesView from '../views/admin/GradesView.vue'
 import LoginView from '../views/LoginView.vue'
 import NotFoundView from '../views/NotFoundView.vue'
+import StudentGradesView from '../views/StudentGradesView.vue'
 import StudentHomeView from '../views/StudentHomeView.vue'
 import StudentsView from '../views/admin/StudentsView.vue'
+import TeacherGradesView from '../views/TeacherGradesView.vue'
 import TeacherHomeView from '../views/TeacherHomeView.vue'
 import UserAccountsView from '../views/admin/UserAccountsView.vue'
 
@@ -28,6 +31,7 @@ const routes = [
       { path: 'students', name: 'admin-students', component: StudentsView },
       { path: 'classes', name: 'admin-classes', component: ClassesView },
       { path: 'courses', name: 'admin-courses', component: CoursesView },
+      { path: 'grades', name: 'admin-grades', component: GradesView },
       { path: 'users', name: 'admin-users', component: UserAccountsView }
     ]
   },
@@ -35,13 +39,19 @@ const routes = [
     path: '/teacher',
     component: MainLayout,
     meta: { roles: ['TEACHER'] },
-    children: [{ path: '', name: 'teacher-home', component: TeacherHomeView }]
+    children: [
+      { path: '', name: 'teacher-home', component: TeacherHomeView },
+      { path: 'grades', name: 'teacher-grades', component: TeacherGradesView }
+    ]
   },
   {
     path: '/student',
     component: MainLayout,
     meta: { roles: ['STUDENT'] },
-    children: [{ path: '', name: 'student-home', component: StudentHomeView }]
+    children: [
+      { path: '', name: 'student-home', component: StudentHomeView },
+      { path: 'grades', name: 'student-grades', component: StudentGradesView }
+    ]
   },
   {
     path: '/:pathMatch(.*)*',

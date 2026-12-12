@@ -8,7 +8,7 @@ import lombok.Data;
 import java.time.LocalDateTime;
 
 /**
- * 选课：一名学生加入一次开课，学生 + 开课唯一。成绩列由工单 08 追加。
+ * 选课：一名学生加入一次开课，学生 + 开课唯一；成绩挂在同一条记录上，null 表示待录入。
  */
 @Data
 @TableName("enrollment")
@@ -20,6 +20,8 @@ public class Enrollment {
     private Long studentId;
 
     private Long offeringId;
+
+    private Integer score;
 
     private Integer deleted;
 

@@ -70,13 +70,16 @@ public class EnrollmentService {
     }
 
     /**
-     * 退课：只允许学生退掉自己的选课记录；已有成绩不可退课由工单 08 追加。
+     * 退课：只允许学生退掉自己的选课记录；已有成绩的选课不可退课。
      */
     public void drop(Long enrollmentId, AuthenticatedUser currentUser) {
         Student student = requireStudent(currentUser);
         Enrollment enrollment = findEnrollment(enrollmentId);
         if (!Objects.equals(enrollment.getStudentId(), student.getId())) {
             throw new ForbiddenException("没有访问该资源的权限");
+        }
+        if (enrollment.getScore() != null) {
+            throw new ConflictException("该选课已录入成绩，不能退课");
         }
         enrollmentMapper.deleteById(enrollmentId);
     }
@@ -195,9 +198,9 @@ public class EnrollmentService {
     }
 
     /**
-     * 当前账号对应的学生档案：学生只能操作自己的选课记录。
+     * 当前账号对应的学生档案：学生只能操作自己的选课记录，成绩接口同样复用它。
      */
-    private Student requireStudent(AuthenticatedUser currentUser) {
+    Student requireStudent(AuthenticatedUser currentUser) {
         List<Student> students = studentMapper.selectList(Wrappers.<Student>lambdaQuery()
                 .eq(Student::getUserAccountId, currentUser.id()));
         if (students.isEmpty()) {
