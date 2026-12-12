@@ -9,6 +9,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.BindException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -83,6 +84,15 @@ public class GlobalExceptionHandler {
         Map<String, String> details = Collections.singletonMap(ex.getName(), "参数格式不正确");
         return ResponseEntity.badRequest()
                 .body(new ApiError("INVALID_PARAMETER", "请求参数不合法", details));
+    }
+
+    /**
+     * 请求体无法解析，例如成绩传了小数或非数字字符串。
+     */
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ApiError> handleUnreadableBody(HttpMessageNotReadableException ex) {
+        return ResponseEntity.badRequest()
+                .body(new ApiError("INVALID_PARAMETER", "请求参数不合法", null));
     }
 
     @ExceptionHandler(Exception.class)
