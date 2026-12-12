@@ -34,6 +34,7 @@ public class UserService {
                         .like(UserAccount::getUsername, keyword)
                         .or()
                         .like(UserAccount::getDisplayName, keyword))
+                .eq(query.getRole() != null, UserAccount::getRole, query.getRole())
                 .orderByAsc(UserAccount::getId);
         IPage<UserAccount> page = userAccountMapper.selectPage(
                 new Page<>(query.getPage(), query.getSize()), wrapper);

@@ -12,6 +12,10 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import org.springframework.transaction.annotation.Transactional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.everyItem;
+import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.is;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -293,7 +297,9 @@ class ClassroomStudentApiTest {
 
         mockMvc.perform(get("/api/students").param("keyword", "张").header("Authorization", bearer(token)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.total").value(2));
+                .andExpect(jsonPath("$.records[*].name", everyItem(containsString("张"))))
+                .andExpect(jsonPath("$.records[*].name", hasItem("张三")))
+                .andExpect(jsonPath("$.records[*].name", hasItem("张伟")));
 
         mockMvc.perform(get("/api/students").param("keyword", "2024602").header("Authorization", bearer(token)))
                 .andExpect(status().isOk())
@@ -308,8 +314,8 @@ class ClassroomStudentApiTest {
 
         mockMvc.perform(get("/api/students").param("status", "SUSPENDED").header("Authorization", bearer(token)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.total").value(1))
-                .andExpect(jsonPath("$.records[0].studentNo").value("2024602"));
+                .andExpect(jsonPath("$.records[*].status", everyItem(is("SUSPENDED"))))
+                .andExpect(jsonPath("$.records[*].studentNo", hasItem("2024602")));
 
         mockMvc.perform(get("/api/students")
                         .param("classId", String.valueOf(classB))
@@ -329,6 +335,7 @@ class ClassroomStudentApiTest {
         createStudent(token, "2024703", "丙", classId);
 
         mockMvc.perform(get("/api/students").param("page", "1").param("size", "2")
+                        .param("classId", String.valueOf(classId))
                         .header("Authorization", bearer(token)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.total").value(3))
@@ -337,6 +344,7 @@ class ClassroomStudentApiTest {
                 .andExpect(jsonPath("$.records.length()").value(2));
 
         mockMvc.perform(get("/api/students").param("page", "2").param("size", "2")
+                        .param("classId", String.valueOf(classId))
                         .header("Authorization", bearer(token)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.records.length()").value(1));

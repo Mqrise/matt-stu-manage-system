@@ -231,15 +231,146 @@ async function removeTerm(row) {
   }
 }
 
+// ---------------- 开课 ----------------
+const offerings = ref([])
+const offeringLoading = ref(false)
+const offeringPage = reactive({ page: 1, size: 10, total: 0 })
+
+const courseOptions = ref([])
+const termOptions = ref([])
+const teacherOptions = ref([])
+
+const offeringDialogVisible = ref(false)
+const offeringSubmitting = ref(false)
+const offeringFormRef = ref()
+const offeringForm = reactive({ id: null, courseId: null, termId: null, teacherId: null, capacity: 30 })
+const offeringDialogTitle = computed(() => (offeringForm.id ? '编辑开课' : '新增开课'))
+
+const offeringRules = {
+  courseId: [{ required: true, message: '请选择课程', trigger: 'change' }],
+  termId: [{ required: true, message: '请选择学期', trigger: 'change' }],
+  teacherId: [{ required: true, message: '请选择授课教师', trigger: 'change' }],
+  capacity: [{ required: true, message: '请输入容量', trigger: 'change' }]
+}
+
+async function loadOfferings() {
+  offeringLoading.value = true
+  try {
+    const { data } = await http.get('/offerings', {
+      params: { page: offeringPage.page, size: offeringPage.size }
+    })
+    offerings.value = data.records
+    offeringPage.total = data.total
+  } catch (error) {
+    ElMessage.error(error.response?.data?.message || '操作失败')
+  } finally {
+    offeringLoading.value = false
+  }
+}
+
+async function loadOfferingOptions() {
+  try {
+    const [courseResult, termResult, teacherResult] = await Promise.all([
+      http.get('/courses', { params: { page: 1, size: 100 } }),
+      http.get('/terms', { params: { page: 1, size: 100 } }),
+      http.get('/users', { params: { page: 1, size: 100, role: 'TEACHER' } })
+    ])
+    courseOptions.value = courseResult.data.records
+    termOptions.value = termResult.data.records
+    teacherOptions.value = teacherResult.data.records
+  } catch (error) {
+    ElMessage.error(error.response?.data?.message || '加载下拉选项失败')
+  }
+}
+
+function changeOfferingPage(page) {
+  offeringPage.page = page
+  loadOfferings()
+}
+
+function changeOfferingSize(size) {
+  offeringPage.size = size
+  offeringPage.page = 1
+  loadOfferings()
+}
+
+function openOfferingDialog(row) {
+  offeringForm.id = row?.id ?? null
+  offeringForm.courseId = row?.courseId ?? null
+  offeringForm.termId = row?.termId ?? null
+  offeringForm.teacherId = row?.teacherId ?? null
+  offeringForm.capacity = row?.capacity ?? 30
+  offeringDialogVisible.value = true
+  nextTick(() => offeringFormRef.value?.clearValidate())
+}
+
+async function submitOffering() {
+  const valid = await offeringFormRef.value.validate().catch(() => false)
+  if (!valid) {
+    return
+  }
+
+  offeringSubmitting.value = true
+  try {
+    const payload = {
+      courseId: offeringForm.courseId,
+      termId: offeringForm.termId,
+      teacherId: offeringForm.teacherId,
+      capacity: offeringForm.capacity
+    }
+    if (offeringForm.id) {
+      await http.put(`/offerings/${offeringForm.id}`, payload)
+      ElMessage.success('开课已更新')
+    } else {
+      await http.post('/offerings', payload)
+      ElMessage.success('开课已创建')
+    }
+    offeringDialogVisible.value = false
+    await loadOfferings()
+  } catch (error) {
+    ElMessage.error(error.response?.data?.message || '操作失败')
+  } finally {
+    offeringSubmitting.value = false
+  }
+}
+
+async function removeOffering(row) {
+  const confirmed = await ElMessageBox.confirm(
+    `确定删除「${row.courseName} / ${row.termName} / ${row.teacherName}」这次开课吗？`,
+    '删除确认',
+    {
+      type: 'warning',
+      confirmButtonText: '删除',
+      cancelButtonText: '取消'
+    }
+  ).catch(() => false)
+  if (!confirmed) {
+    return
+  }
+
+  try {
+    await http.delete(`/offerings/${row.id}`)
+    ElMessage.success('开课已删除')
+    if (offerings.value.length === 1 && offeringPage.page > 1) {
+      offeringPage.page -= 1
+    }
+    await loadOfferings()
+  } catch (error) {
+    ElMessage.error(error.response?.data?.message || '操作失败')
+  }
+}
+
 onMounted(() => {
   loadCourses()
   loadTerms()
+  loadOfferings()
+  loadOfferingOptions()
 })
 </script>
 
 <template>
   <div>
-    <h2 class="page-title">课程与学期</h2>
+    <h2 class="page-title">课程与开课</h2>
 
     <el-tabs v-model="activeTab">
       <el-tab-pane label="课程" name="course">
@@ -323,6 +454,48 @@ onMounted(() => {
           @size-change="changeTermSize"
         />
       </el-tab-pane>
+
+      <el-tab-pane label="开课" name="offering">
+        <div class="toolbar">
+          <el-button type="primary" @click="openOfferingDialog()">新增开课</el-button>
+        </div>
+
+        <el-table v-loading="offeringLoading" :data="offerings" border>
+          <el-table-column label="课程" min-width="200">
+            <template #default="{ row }">{{ row.courseCode }} {{ row.courseName }}</template>
+          </el-table-column>
+          <el-table-column prop="termName" label="学期" min-width="160" />
+          <el-table-column prop="teacherName" label="授课教师" min-width="120" />
+          <el-table-column label="已选/容量" width="120">
+            <template #default="{ row }">{{ row.enrolled }} / {{ row.capacity }}</template>
+          </el-table-column>
+          <el-table-column label="是否已满" width="110">
+            <template #default="{ row }">
+              <el-tag :type="row.full ? 'danger' : 'success'">{{ row.full ? '已满' : '未满' }}</el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="操作" width="150" fixed="right">
+            <template #default="{ row }">
+              <el-button link type="primary" @click="openOfferingDialog(row)">编辑</el-button>
+              <el-button link type="danger" @click="removeOffering(row)">删除</el-button>
+            </template>
+          </el-table-column>
+          <template #empty>
+            <el-empty description="暂无开课" />
+          </template>
+        </el-table>
+
+        <el-pagination
+          class="pager"
+          :current-page="offeringPage.page"
+          :page-size="offeringPage.size"
+          :page-sizes="[10, 20, 50]"
+          :total="offeringPage.total"
+          layout="total, sizes, prev, pager, next"
+          @current-change="changeOfferingPage"
+          @size-change="changeOfferingSize"
+        />
+      </el-tab-pane>
     </el-tabs>
 
     <el-dialog v-model="courseDialogVisible" :title="courseDialogTitle" width="420px">
@@ -372,6 +545,43 @@ onMounted(() => {
       <template #footer>
         <el-button @click="termDialogVisible = false">取消</el-button>
         <el-button type="primary" :loading="termSubmitting" @click="submitTerm">保存</el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="offeringDialogVisible" :title="offeringDialogTitle" width="460px">
+      <el-form ref="offeringFormRef" :model="offeringForm" :rules="offeringRules" label-width="90px">
+        <el-form-item label="课程" prop="courseId">
+          <el-select v-model="offeringForm.courseId" placeholder="请选择课程" filterable style="width: 100%">
+            <el-option
+              v-for="course in courseOptions"
+              :key="course.id"
+              :label="`${course.code} ${course.name}`"
+              :value="course.id"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="学期" prop="termId">
+          <el-select v-model="offeringForm.termId" placeholder="请选择学期" style="width: 100%">
+            <el-option v-for="term in termOptions" :key="term.id" :label="term.name" :value="term.id" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="授课教师" prop="teacherId">
+          <el-select v-model="offeringForm.teacherId" placeholder="请选择教师" filterable style="width: 100%">
+            <el-option
+              v-for="teacher in teacherOptions"
+              :key="teacher.id"
+              :label="teacher.name"
+              :value="teacher.id"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="容量" prop="capacity">
+          <el-input-number v-model="offeringForm.capacity" :min="1" :max="500" :step="5" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="offeringDialogVisible = false">取消</el-button>
+        <el-button type="primary" :loading="offeringSubmitting" @click="submitOffering">保存</el-button>
       </template>
     </el-dialog>
   </div>
