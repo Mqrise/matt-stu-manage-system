@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.NoHandlerFoundException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -28,7 +29,11 @@ import java.util.Map;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
-    @ExceptionHandler({ResourceNotFoundException.class, NoHandlerFoundException.class})
+    /**
+     * 未知路径：既覆盖没有对应处理器的路径，也覆盖静态资源托管下找不到文件的路径
+     * （前端路由由静态资源解析器回退到 index.html，不会走到这里）。
+     */
+    @ExceptionHandler({ResourceNotFoundException.class, NoHandlerFoundException.class, NoResourceFoundException.class})
     public ResponseEntity<ApiError> handleNotFound(Exception ex) {
         String message = ex instanceof ResourceNotFoundException ? ex.getMessage() : "请求的资源不存在";
         return ResponseEntity.status(HttpStatus.NOT_FOUND)

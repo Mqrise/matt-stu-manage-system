@@ -40,6 +40,10 @@ public class AuthInterceptor implements HandlerInterceptor {
         if (HttpMethod.OPTIONS.matches(request.getMethod())) {
             return true;
         }
+        // 静态资源由容器直接提供，不参与认证；未知的 /api 路径落到静态资源处理器后仍是统一 JSON 404
+        if (!(handler instanceof HandlerMethod)) {
+            return true;
+        }
 
         String header = request.getHeader(HttpHeaders.AUTHORIZATION);
         if (!StringUtils.hasText(header) || !header.startsWith(BEARER_PREFIX)) {

@@ -21,6 +21,7 @@ spring:
     throw-exception-if-no-handler-found: true
   web:
     resources:
+      # 关闭 Boot 默认静态资源映射，改由 StaticResourceConfig 提供「找不到文件回退 index.html」的单页应用托管
       add-mappings: false
 
 mybatis-plus:
@@ -38,6 +39,9 @@ logging:
     com.example.studentmanagement: info
 
 app:
+  cors:
+    # 开发期只放行本地前端开发服务器；交付期用 prod profile 覆盖为空（同源访问无需跨域）
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173}
   jwt:
     # 本地开发默认值仅供练手；部署前通过环境变量覆盖
     secret: ${JWT_SECRET:student-management-dev-secret-change-me-32bytes}

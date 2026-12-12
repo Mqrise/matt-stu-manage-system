@@ -2,7 +2,7 @@
 
 单校、单实例的学生管理系统：后端提供 REST API，前端提供 Web 界面，管理员、教师、学生三种角色各用一套工作界面。
 
-**当前状态：工单 01（工程骨架与测试基座）、02（登录与角色路由）、03（班级与学生管理）、04（用户账号管理）、05（课程与学期）、06（开课管理）已完成。**
+**当前状态：工单 01–10 全部完成，三个角色可完成「建班级与学生 → 建课程/学期/开课 → 选课 → 录成绩 → 查成绩」的端到端流程。**
 
 需求范围见[规格](.scratch/student-management/spec.md)，逐张工单在[工单目录](.scratch/student-management/issues/)。
 
@@ -15,16 +15,52 @@
 | MySQL | 8.x  | 库 `student_management`，连接信息见 [application.yml](backend/src/main/resources/application.yml) |
 | Node  | 24   | 本机 24.15.0，Vite 5 要求 Node 18+                                                             |
 
-开发期端口：后端 8080，前端 5173。CORS 只放行 `http://localhost:5173`。
+开发期端口：后端 8080，前端 5173。开发期 CORS 只放行 `http://localhost:5173`（交付配置不放行任何来源，见[交付与启动](#交付与启动)）。
 
 ## 上手步骤
 
 每步都有完成标准，四步全过说明本地环境可用。
 
 1. **准备数据库**：`mysql -uroot -p123456 -e "CREATE DATABASE IF NOT EXISTS student_management DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci; select 1"` 返回结果即成功。库不存在时这一步会建出来，已存在则无副作用；建表交给 Flyway，不要手动建业务表。
-2. **跑后端测试**：`cd backend` 后 `mvn test`，75 条集成测试全绿，日志出现 `Successfully applied 9 migrations`（空库首次执行时）。
+2. **跑后端测试**：`cd backend` 后 `mvn test`，111 条集成测试全绿，日志出现 `Successfully applied 13 migrations`（空库首次执行时）。
 3. **起后端**：`mvn spring-boot:run`，`curl http://localhost:8080/api/health` 返回 `{"status":"UP"}`。
 4. **起前端**：`cd frontend` 后 `npm install` 与 `npm run dev`，浏览器打开 `http://localhost:5173` 能看到登录页，用 `admin` / `123456` 登录进入管理员工作台。
+
+## 交付与启动
+
+### 单 jar（交付方式）
+
+前端构建产物由 Spring Boot 静态资源托管，只需启动一个进程。构建顺序固定：先前端、后后端。
+
+```
+cd frontend && npm install && npm run build     # 产出 frontend/dist
+cd ../backend && mvn package -DskipTests         # 把 dist 复制进 jar 的 classpath:/static/
+java -jar target/student-management-0.1.0-SNAPSHOT.jar
+```
+
+- 访问 `http://localhost:8080/` 即前端登录页；`/login`、`/admin/students` 等前端路由直接刷新也能打开（单页应用回退到 `index.html`）。
+- `/api/**` 的未知路径仍返回统一 JSON 404（`{"code":"NOT_FOUND",...}`），不会回退成页面。
+- `frontend/dist` 不存在时后端构建照常成功，只是 jar 里没有前端页面。
+- 交付配置用 prod profile 启动：`java -jar target/*.jar --spring.profiles.active=prod`。
+
+### 种子账号（`V13__seed_data.sql`，密码统一 `123456`）
+
+| 用户名 | 角色 | 姓名 | 说明 |
+| --- | --- | --- | --- |
+| `admin` | 管理员 | 系统管理员 | 由 `V3__seed_admin_user.sql` 预置 |
+| `teacher01` / `teacher02` / `teacher03` | 教师 | 王建国 / 李慧敏 / 赵志强 | 分别有历史学期与当前学期的开课 |
+| `student01`–`student06` | 学生 | 张伟 / 李娜 / 王强 / 刘洋 / 陈静 / 杨帆 | 已绑定学生档案与班级 |
+
+种子数据还包含 5 个班级、5 门课程、2 个学期（`2025-2026 学年第二学期`为历史学期、`2026-2027 学年第一学期`为当前学期）、5 次开课与对应选课：历史学期已出分，当前学期成绩为 `null`（待录入）。脚本全部使用「不存在才插入」的写法，可在已有数据的库上重复执行。
+
+### 开发期双进程
+
+`cd backend && mvn spring-boot:run`（8080）+ `cd frontend && npm run dev`（5173），前端 `/api` 由 Vite 代理到 8080，无需跨域配置即可联调。
+
+### CORS
+
+- 开发期（默认 profile）：`app.cors.allowed-origins` 默认 `http://localhost:5173`，可用环境变量 `CORS_ALLOWED_ORIGINS` 覆盖（逗号分隔多个来源）。
+- 交付期（`--spring.profiles.active=prod`）：`application-prod.yml` 把允许来源置空，前后端同源不需要跨域；确需额外来源时用 `CORS_ALLOWED_ORIGINS` 显式列出。
 
 ## 目录结构
 
@@ -42,10 +78,10 @@ docs/  agents 约定与 ADR
 
 ```
 02 → 03 / 04 / 05        05 → 06        03 + 06 → 07 → 08        04 + 08 → 09
-02 → 10（注销与令牌即时失效，待评估）
+02 → 10（注销与令牌即时失效）
 ```
 
-**工单 01–06 已完成**。下一步是 07（选课），它依赖 05 与 06；随后 08，09 依赖 04 与 08。工单 10 为新增需求，需先评估方案，不阻塞上述工单。
+**工单 01–10 全部完成**，交付形态为单 jar（见上文「交付与启动」）。后续若要继续演进，优先处理各工单「交接要点」里记录的取舍项（唯一键不含软删除、班级学生数逐行统计、下拉一次性取 100 条等）。
 
 ## 交接要点
 
@@ -53,11 +89,11 @@ docs/  agents 约定与 ADR
 
 - **后端已升级到 Spring Boot 3.3.13 + Java 17**。Boot 3.3 自带 Flyway 10.10.0，不再覆盖 `flyway.version`；MyBatis-Plus 改用 `mybatis-plus-spring-boot3-starter`；`javax.*` 导入已迁移为 `jakarta.*`。升级后 `mvn test` 10 条测试仍全绿。
 - **基线迁移 `V1__baseline.sql` 只建版本基线**（`SELECT 1`）。业务表按工单各自建表，例如用户账号表属于工单 02，不要集中到 V1。
-- **为让未知路径也返回统一 404**，`application.yml` 里设了 `spring.mvc.throw-exception-if-no-handler-found=true` 与 `spring.web.resources.add-mappings=false`。后半句会关掉静态资源映射，**工单 09 做 jar 内前端托管时必须重新调整**。
+- **为让未知路径也返回统一 404**，`application.yml` 里设了 `spring.mvc.throw-exception-if-no-handler-found=true` 与 `spring.web.resources.add-mappings=false`。后半句会关掉静态资源映射，**工单 09 做 jar 内前端托管时必须重新调整**——工单 09 已按此保留 `add-mappings=false`，改由 `StaticResourceConfig` 自行注册 `/**` 映射并做单页应用回退，未知的 `/api` 路径仍返回统一 JSON 404。
 - **分页基座 `PageQuery` 目前没有真实使用者**，解析与校验由测试内的探针接口验证；工单 03 的第一个列表接口落地后，探针可以删掉。
 - **只有一个数据库** `student_management`，开发与测试共用，集成测试靠事务回滚隔离。若后续要拆测试库，改 `application.yml` 并让测试读独立 profile。
 - **连接密码明文写在 `application.yml`**，仅限本地练手环境；引入部署环境前应先外置为环境变量。
-- 种子数据只预置了管理员 `admin` / `123456`（`V3__seed_admin_user.sql`）。规格里写了完整种子集（3 教师、6 学生、5 班级、5 课程、2 学期、5 次开课），但**没有任何一张工单明确认领它**，只有工单 09 提到交付说明记录种子账号。接手时建议把完整种子脚本显式挂到工单 09 或单独补一张工单。
+- 种子数据最初只预置了管理员 `admin` / `123456`（`V3__seed_admin_user.sql`）。规格里的完整种子集（3 教师、6 学生、5 班级、5 课程、2 学期、5 次开课）由工单 09 的 `V13__seed_data.sql` 补齐，清单见上文「交付与启动」。
 
 ### 工单 02 留下的取舍
 
@@ -65,10 +101,10 @@ docs/  agents 约定与 ADR
 - **用户账号表带 `display_name`**，`GET /api/me` 的「姓名」取自该字段。学生、教师档案表尚未建立，未来一对一关联时不要另起名字字段。
 - **`/api/**` 默认受保护**，公开接口必须显式加入 `AuthConfig` 的排除列表（目前是登录与健康检查）。
 - **JWT 密钥可用 `JWT_SECRET` 环境变量覆盖**，`application.yml` 里的默认值仅供本地开发，上线前必须替换。
-- **前端 `/api` 走 Vite 代理**到 8080；工单 09 同源托管时相对路径可直接复用。收到 401 会清空本地凭证并回到登录页。
+- **前端 `/api` 走 Vite 代理**到 8080；工单 09 的单 jar 同源托管直接复用了这个相对路径。
 - **角色默认页目前是占位页**（`/admin`、`/teacher`、`/student`）。后续工单把新页面登记到 `frontend/src/auth/roles.js` 的菜单表，并用路由 `meta.roles` 声明可访问角色。
-- **目前只预置管理员账号**。教师、学生角色的菜单过滤与越权拦截要等完整种子脚本或工单 04 新增账号后才能人工验收。
-- **退出登录目前只清空前端凭证**，服务端不做失效处理，旧 token 在有效期内仍可用。注销接口与令牌即时失效见工单 10（待评估）。
+- **目前只预置管理员账号**（工单 09 已补齐教师与学生账号，见「交付与启动」）。教师、学生角色的菜单过滤与越权拦截在种子账号齐全后可人工验收。
+- **退出登录目前只清空前端凭证**，服务端不做失效处理，旧 token 在有效期内仍可用。**工单 10 已实现注销接口与令牌即时失效**（`V12__revoked_token.sql`），此条仅作历史记录。
 
 ### 工单 03–05 留下的取舍
 
@@ -86,12 +122,20 @@ docs/  agents 约定与 ADR
 ### 工单 06 留下的取舍
 
 - **新增迁移 `V9__offering.sql`**：`offering` 表字段为 `course_id`、`term_id`、`teacher_id`、`capacity`，唯一键 `uk_course_term_teacher(course_id, term_id, teacher_id)`；`teacher_id` 指向 `user_account.id` 且要求角色为 `TEACHER`，教师取账号的 `display_name`。唯一键同样覆盖软删除行，删除后重建同样的开课会返回 409。
-- **`enrolled` 与 `full` 是占位值**：选课表属工单 07，开课响应里的 `enrolled` 目前固定为 0，`full` 因此恒为 `false`。工单 07 落地时把 `OfferingService.ENROLLED_PLACEHOLDER` 换成按 `enrollment` 表统计即可，前端无需改动。
+- **`enrolled` 与 `full` 曾是占位值**：选课表属工单 07，当时开课响应里的 `enrolled` 固定为 0。**工单 07 已改为按 `enrollment` 表统计**，前端无需改动。
 - **教师的数据范围在服务层强制**：`GET /api/offerings` 对教师忽略传入的 `teacherId`，用当前登录账号 id 覆盖；教师读取他人开课详情返回 403。新增选课、成绩接口时应沿用「服务层校验归属」而非只靠角色注解。
 - **`GET /api/users` 增加可选 `role` 筛选**（仍是 `@RequireRole(ADMIN)`）：前端开课对话框的教师下拉用它取值，`role` 非法值会落到统一 400。教师、学生角色本身没有用户列表接口。
 - **前端开课 tab 的下拉一次性取前 100 条**：课程、学期、教师三个下拉都按 `size=100` 拉取且没有远程搜索，数据量超出后需要改成远程搜索接口。
 - **测试隔离的一条教训**：`ClassroomStudentApiTest` 曾以「学生表全局为空」为断言前提，库里有手工验收数据时（例如管理员在页面上建的学生）就会误报。凡是共用开发库的集成测试，断言都应限定在本次新建的数据范围内。
 - **测试总量 75 条**：在 65 条基础上新增 `OfferingApiTest` 10 条，覆盖开课 CRUD、唯一冲突 409、容量非法 400、引用不存在 404、教师越权写 403、教师只读本人、学生可读、未登录 401 与用户按角色筛选。
+
+### 工单 09 留下的取舍
+
+- **静态托管由 `StaticResourceConfig` 自己注册 `/**` 映射**（`add-mappings` 仍为 `false`）：命中真实文件就返回文件，否则回退 `index.html`；`/api` 前缀不参与回退，未知接口路径由全局异常处理器返回统一 JSON 404。因此认证拦截器对「非 `HandlerMethod`」的请求直接放行（静态资源不需要登录），接口鉴权语义不变。
+- **前端产物在 `prepare-package` 阶段复制**进 `target/classes/static`，所以 `mvn test` 不依赖前端构建；`frontend/dist` 缺失时只跳过复制。
+- **CORS 来源改为可配置**（`app.cors.allowed-origins`）：开发默认放行 5173，prod profile 置空即不放行任何来源。跨域测试分两个 profile 各断言一次。
+- **种子脚本 `V13__seed_data.sql` 全部是「不存在才插入」**，可在已有数据的库上重复执行；学期日期以 `2026-2027 学年第一学期`为当前学期，若当前日期超出该学期，学生端「可选开课」会变空，属于预期行为。
+- **测试总量 111 条**：在 107 条基础上新增 `StaticHostingApiTest` 3 条与 `ProdCorsApiTest` 1 条。`UserAccountApiTest` 里「创建用户」用的用户名改为 `create-user-teacher`，避免与种子账号 `teacher01` 撞名。
 
 ## 文档索引
 
