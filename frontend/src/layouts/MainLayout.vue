@@ -13,8 +13,8 @@ const roleLabel = computed(() => ROLE_LABELS[auth.user?.role] || '')
 const menus = computed(() => menusForRole(auth.user?.role))
 const passwordDialogVisible = ref(false)
 
-function signOut() {
-  auth.signOut()
+async function signOut() {
+  await auth.signOut()
   router.replace({ name: 'login' })
 }
 </script>

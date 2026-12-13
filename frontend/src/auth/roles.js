@@ -19,9 +19,12 @@ const MENUS = [
   { path: '/admin/students', label: '学生管理', roles: ['ADMIN'] },
   { path: '/admin/classes', label: '班级管理', roles: ['ADMIN'] },
   { path: '/admin/courses', label: '课程与开课', roles: ['ADMIN'] },
+  { path: '/admin/grades', label: '成绩管理', roles: ['ADMIN'] },
   { path: '/admin/users', label: '用户账号', roles: ['ADMIN'] },
   { path: '/teacher', label: '我的开课', roles: ['TEACHER'] },
-  { path: '/student', label: '我的选课', roles: ['STUDENT'] }
+  { path: '/teacher/grades', label: '录入成绩', roles: ['TEACHER'] },
+  { path: '/student', label: '我的选课', roles: ['STUDENT'] },
+  { path: '/student/grades', label: '我的成绩', roles: ['STUDENT'] }
 ]
 
 export function menusForRole(role) {

@@ -3,14 +3,18 @@ package com.example.studentmanagement.course;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.example.studentmanagement.common.api.PageQuery;
 import com.example.studentmanagement.common.api.PageResponse;
+import com.example.studentmanagement.common.api.SortWhitelist;
 import com.example.studentmanagement.common.exception.ConflictException;
 import com.example.studentmanagement.common.exception.ResourceNotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
+
+import java.util.Map;
 
 /**
  * 课程的增删改查：课程编号唯一，重复时返回 409；不存在时返回 404。
@@ -19,10 +23,17 @@ import org.springframework.util.StringUtils;
 @RequiredArgsConstructor
 public class CourseService {
 
+    /** 课程列表允许的排序字段。 */
+    private static final Map<String, SFunction<Course, ?>> SORTS = Map.of(
+            "id", Course::getId,
+            "code", Course::getCode,
+            "name", Course::getName,
+            "credits", Course::getCredits);
+
     private final CourseMapper courseMapper;
 
     public PageResponse<CourseResponse> list(PageQuery pageQuery, String keyword) {
-        LambdaQueryWrapper<Course> wrapper = Wrappers.<Course>lambdaQuery().orderByAsc(Course::getId);
+        LambdaQueryWrapper<Course> wrapper = Wrappers.lambdaQuery();
         if (StringUtils.hasText(keyword)) {
             String trimmed = keyword.trim();
             wrapper.and(condition -> condition
@@ -30,6 +41,7 @@ public class CourseService {
                     .or()
                     .like(Course::getName, trimmed));
         }
+        SortWhitelist.apply(wrapper, pageQuery, SORTS, Course::getId);
         IPage<Course> page = courseMapper.selectPage(
                 new Page<>(pageQuery.getPage(), pageQuery.getSize()), wrapper);
         return PageResponse.from(page.convert(CourseResponse::from));

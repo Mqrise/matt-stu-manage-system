@@ -3,8 +3,7 @@ package com.example.studentmanagement.offering;
 import java.math.BigDecimal;
 
 /**
- * 开课接口返回体：带上课程编号与名称、学期与教师姓名，以及容量使用情况。
- * 已选人数依赖选课表（工单 07），当前固定为 0。
+ * 开课接口返回体：带上课程编号与名称、学期与教师姓名，以及按选课表实时统计的容量使用情况。
  */
 public record OfferingResponse(
         Long id,

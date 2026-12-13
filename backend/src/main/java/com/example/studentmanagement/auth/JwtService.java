@@ -12,6 +12,7 @@ import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.Date;
+import java.util.UUID;
 
 /**
  * 签发与校验 HS256 JWT，有效期来自配置（默认 2 小时），不提供 refresh token。
@@ -32,6 +33,7 @@ public class JwtService {
     public String issue(UserAccount account) {
         Instant now = Instant.now();
         return Jwts.builder()
+                .id(UUID.randomUUID().toString())
                 .subject(account.getUsername())
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(now.plusSeconds(expirationSeconds)))
@@ -40,16 +42,19 @@ public class JwtService {
     }
 
     /**
-     * 解析凭证中的用户名；签名错误、格式错误或已过期都视为未通过认证。
+     * 解析凭证中的用户名、jti 与到期时刻；签名错误、格式错误、缺少 jti 或已过期都视为未通过认证。
      */
-    public String parseUsername(String token) {
+    public ParsedToken parse(String token) {
         try {
             Claims claims = Jwts.parser()
                     .verifyWith(key)
                     .build()
                     .parseSignedClaims(token)
                     .getPayload();
-            return claims.getSubject();
+            if (claims.getId() == null || claims.getId().isBlank()) {
+                throw new UnauthorizedException("登录凭证无效或已过期");
+            }
+            return new ParsedToken(claims.getSubject(), claims.getId(), claims.getExpiration().toInstant());
         } catch (JwtException | IllegalArgumentException ex) {
             throw new UnauthorizedException("登录凭证无效或已过期");
         }

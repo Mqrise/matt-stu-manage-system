@@ -1,0 +1,5 @@
+# 交付/生产配置：单 jar 同时提供前端页面与接口，同源访问无需跨域，默认不放行任何来源。
+# 确需额外来源时用环境变量 CORS_ALLOWED_ORIGINS 显式列出（逗号分隔）。
+app:
+  cors:
+    allowed-origins: ${CORS_ALLOWED_ORIGINS:}

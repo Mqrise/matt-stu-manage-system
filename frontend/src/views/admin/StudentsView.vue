@@ -23,6 +23,7 @@ const total = ref(0)
 const page = ref(1)
 const size = ref(10)
 const classOptions = ref([])
+const accountOptions = ref([])
 
 const filters = reactive({ keyword: '', classId: null, status: '' })
 
@@ -103,6 +104,28 @@ async function loadClassOptions() {
   }
 }
 
+async function loadAccountOptions(current) {
+  try {
+    const { data } = await http.get('/users', {
+      params: { role: 'STUDENT', unbound: true, size: 100 }
+    })
+    const options = data.records.map((item) => ({
+      id: item.id,
+      label: item.name ? `${item.username}（${item.name}）` : item.username
+    }))
+    // 编辑已绑定档案时，当前账号通常不在「未绑定」列表里，用响应里的 accountUsername 补一个选项
+    if (current?.userAccountId && !options.some((item) => item.id === current.userAccountId)) {
+      options.unshift({
+        id: current.userAccountId,
+        label: `${current.accountUsername || '已绑定账号'}（当前档案已绑定）`
+      })
+    }
+    accountOptions.value = options
+  } catch (error) {
+    ElMessage.error(error.response?.data?.message || '加载登录账号列表失败')
+  }
+}
+
 function applyRouteQuery() {
   const raw = route.query.classId
   filters.classId = raw ? Number(raw) : null
@@ -138,6 +161,7 @@ function openCreateDialog() {
   })
   dialogVisible.value = true
   nextTick(() => formRef.value?.clearValidate())
+  loadAccountOptions(null)
 }
 
 function openEditDialog(row) {
@@ -154,6 +178,7 @@ function openEditDialog(row) {
   })
   dialogVisible.value = true
   nextTick(() => formRef.value?.clearValidate())
+  loadAccountOptions(row)
 }
 
 async function submit() {
@@ -316,7 +341,13 @@ onMounted(() => {
           <el-tag :type="STATUS_TAG_TYPES[row.status] || 'info'">{{ statusLabel(row.status) }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column prop="phone" label="手机号" width="150" />
+      <el-table-column prop="phone" label="手机号" width="140" />
+      <el-table-column label="登录账号" min-width="160">
+        <template #default="{ row }">
+          <span v-if="row.accountUsername">{{ row.accountUsername }}</span>
+          <el-tag v-else type="info" size="small">未绑定</el-tag>
+        </template>
+      </el-table-column>
       <el-table-column label="操作" width="200">
         <template #default="{ row }">
           <el-button link type="primary" @click.stop="openDetail(row)">详情</el-button>
@@ -388,6 +419,23 @@ onMounted(() => {
             style="width: 100%"
           />
         </el-form-item>
+        <el-form-item label="登录账号">
+          <el-select
+            v-model="form.userAccountId"
+            placeholder="不绑定登录账号"
+            clearable
+            filterable
+            style="width: 100%"
+          >
+            <el-option
+              v-for="item in accountOptions"
+              :key="item.id"
+              :label="item.label"
+              :value="item.id"
+            />
+          </el-select>
+          <div class="form-tip">只列未绑定的学生账号；清空表示不绑定或解除当前绑定</div>
+        </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
@@ -395,7 +443,7 @@ onMounted(() => {
       </template>
     </el-dialog>
 
-    <el-drawer v-model="drawerVisible" title="学生详情" size="420px">
+    <el-drawer v-model="drawerVisible" title="学生详情" size="560px">
       <div v-loading="detailLoading">
         <el-descriptions v-if="detail" :column="1" border>
           <el-descriptions-item label="学号">{{ detail.studentNo }}</el-descriptions-item>
@@ -405,7 +453,24 @@ onMounted(() => {
           <el-descriptions-item label="学籍状态">{{ statusLabel(detail.status) }}</el-descriptions-item>
           <el-descriptions-item label="手机号">{{ detail.phone || '未填写' }}</el-descriptions-item>
           <el-descriptions-item label="入学日期">{{ detail.enrollmentDate || '未填写' }}</el-descriptions-item>
+          <el-descriptions-item label="登录账号">
+            {{ detail.accountUsername || '未绑定' }}
+          </el-descriptions-item>
         </el-descriptions>
+
+        <h4 class="detail-section-title">选课与成绩</h4>
+        <el-table v-if="detail?.enrollments?.length" :data="detail.enrollments" border size="small">
+          <el-table-column prop="courseCode" label="课程编号" width="100" />
+          <el-table-column prop="courseName" label="课程名称" min-width="120" />
+          <el-table-column prop="termName" label="学期" min-width="140" />
+          <el-table-column label="成绩" width="90">
+            <template #default="{ row }">
+              <el-tag v-if="row.score !== null" type="success">{{ row.score }}</el-tag>
+              <el-tag v-else type="info">待录入</el-tag>
+            </template>
+          </el-table-column>
+        </el-table>
+        <el-empty v-else-if="!detailLoading" description="暂无选课记录" :image-size="60" />
       </div>
     </el-drawer>
   </div>
@@ -433,5 +498,15 @@ onMounted(() => {
 
 .pagination {
   margin-top: 16px;
+}
+
+.detail-section-title {
+  margin: 20px 0 12px;
+}
+
+.form-tip {
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  line-height: 18px;
 }
 </style>
