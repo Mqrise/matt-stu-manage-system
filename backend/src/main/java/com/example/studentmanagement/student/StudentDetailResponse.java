@@ -19,6 +19,7 @@ public record StudentDetailResponse(
         String phone,
         LocalDate enrollmentDate,
         Long userAccountId,
+        String accountUsername,
         List<EnrollmentSummary> enrollments) {
 
     public static StudentDetailResponse of(StudentResponse student, List<EnrollmentSummary> enrollments) {
@@ -33,6 +34,7 @@ public record StudentDetailResponse(
                 student.phone(),
                 student.enrollmentDate(),
                 student.userAccountId(),
+                student.accountUsername(),
                 enrollments);
     }
 }

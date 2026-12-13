@@ -286,6 +286,14 @@ onMounted(loadUsers)
           />
         </template>
       </el-table-column>
+      <el-table-column label="学生档案" width="110">
+        <template #default="{ row }">
+          <el-tag v-if="row.role === 'STUDENT'" :type="row.boundStudent ? 'success' : 'info'">
+            {{ row.boundStudent ? '已绑定' : '未绑定' }}
+          </el-tag>
+          <span v-else>—</span>
+        </template>
+      </el-table-column>
       <el-table-column label="操作" width="240" fixed="right">
         <template #default="{ row }">
           <el-button link type="primary" @click="openEdit(row)">编辑</el-button>

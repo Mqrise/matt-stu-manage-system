@@ -13,12 +13,17 @@ import com.example.studentmanagement.common.api.PageResponse;
 import com.example.studentmanagement.common.api.SortWhitelist;
 import com.example.studentmanagement.common.exception.ConflictException;
 import com.example.studentmanagement.common.exception.ResourceNotFoundException;
+import com.example.studentmanagement.student.Student;
+import com.example.studentmanagement.student.StudentMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
+import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * 用户账号维护：管理员的增删改查与密码重置，以及账号本人修改密码。
@@ -35,7 +40,13 @@ public class UserService {
             "role", UserAccount::getRole,
             "enabled", UserAccount::getEnabled);
 
+    /** 已被未删除学生档案引用的账号 id：用一次子查询完成 unbound 筛选，避免逐行判断。 */
+    private static final String BOUND_ACCOUNT_SUBQUERY =
+            "select user_account_id from student where deleted = 0 and user_account_id is not null";
+
     private final UserAccountMapper userAccountMapper;
+
+    private final StudentMapper studentMapper;
 
     private final PasswordEncoder passwordEncoder;
 
@@ -46,11 +57,14 @@ public class UserService {
                         .like(UserAccount::getUsername, keyword)
                         .or()
                         .like(UserAccount::getDisplayName, keyword))
-                .eq(query.getRole() != null, UserAccount::getRole, query.getRole());
+                .eq(query.getRole() != null, UserAccount::getRole, query.getRole())
+                .notInSql(Boolean.TRUE.equals(query.getUnbound()), UserAccount::getId, BOUND_ACCOUNT_SUBQUERY);
         SortWhitelist.apply(wrapper, query, SORTS, UserAccount::getId);
         IPage<UserAccount> page = userAccountMapper.selectPage(
                 new Page<>(query.getPage(), query.getSize()), wrapper);
-        return PageResponse.from(page.convert(UserService::toResponse));
+        Set<Long> boundAccountIds = boundAccountIds(page.getRecords());
+        return PageResponse.from(page.convert(
+                account -> toResponse(account, boundAccountIds.contains(account.getId()))));
     }
 
     public UserResponse create(CreateUserRequest request) {
@@ -69,7 +83,7 @@ public class UserService {
         account.setEnabled(true);
         account.setDeleted(0);
         userAccountMapper.insert(account);
-        return toResponse(account);
+        return toResponse(account, false);
     }
 
     public UserResponse update(Long id, UpdateUserRequest request, AuthenticatedUser currentUser) {
@@ -81,7 +95,7 @@ public class UserService {
         account.setRole(Role.valueOf(request.role()));
         account.setEnabled(request.enabled());
         userAccountMapper.updateById(account);
-        return toResponse(account);
+        return toResponse(account, boundAccountIds(List.of(account)).contains(account.getId()));
     }
 
     public void delete(Long id, AuthenticatedUser currentUser) {
@@ -124,12 +138,31 @@ public class UserService {
         return account;
     }
 
-    private static UserResponse toResponse(UserAccount account) {
+    private static UserResponse toResponse(UserAccount account, boolean boundStudent) {
         return new UserResponse(
                 account.getId(),
                 account.getUsername(),
                 account.getDisplayName(),
                 account.getRole(),
-                account.getEnabled());
+                account.getEnabled(),
+                boundStudent);
+    }
+
+    /**
+     * 一次批量查出本页学生账号里已被未删除学生档案引用的账号 id，避免逐行查询。
+     */
+    private Set<Long> boundAccountIds(List<UserAccount> accounts) {
+        Set<Long> studentAccountIds = accounts.stream()
+                .filter(account -> account.getRole() == Role.STUDENT)
+                .map(UserAccount::getId)
+                .collect(Collectors.toSet());
+        if (studentAccountIds.isEmpty()) {
+            return Set.of();
+        }
+        return studentMapper.selectList(Wrappers.<Student>lambdaQuery()
+                        .select(Student::getUserAccountId)
+                        .in(Student::getUserAccountId, studentAccountIds)).stream()
+                .map(Student::getUserAccountId)
+                .collect(Collectors.toSet());
     }
 }

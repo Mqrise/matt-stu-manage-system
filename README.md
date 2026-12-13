@@ -2,7 +2,7 @@
 
 单校、单实例的学生管理系统：后端提供 REST API，前端提供 Web 界面，管理员、教师、学生三种角色各用一套工作界面。
 
-**当前状态：工单 01–10 全部完成，三个角色可完成「建班级与学生 → 建课程/学期/开课 → 选课 → 录成绩 → 查成绩」的端到端流程。**
+**当前状态：工单 01–10 全部完成，三个角色可完成「建班级与学生 → 建课程/学期/开课 → 选课 → 录成绩 → 查成绩」的端到端流程。学生档案与登录账号的绑定已补齐（见文末「学生档案与登录账号绑定」）。**
 
 需求范围见[规格](.scratch/student-management/spec.md)，逐张工单在[工单目录](.scratch/student-management/issues/)。
 
@@ -22,7 +22,7 @@
 每步都有完成标准，四步全过说明本地环境可用。
 
 1. **准备数据库**：`mysql -uroot -p123456 -e "CREATE DATABASE IF NOT EXISTS student_management DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci; select 1"` 返回结果即成功。库不存在时这一步会建出来，已存在则无副作用；建表交给 Flyway，不要手动建业务表。
-2. **跑后端测试**：`cd backend` 后 `mvn test`，118 条集成测试全绿，日志出现 `Successfully applied 13 migrations`（空库首次执行时）。
+2. **跑后端测试**：`cd backend` 后 `mvn test`，126 条集成测试全绿，日志出现 `Successfully applied 13 migrations`（空库首次执行时）。
 3. **起后端**：`mvn spring-boot:run`，`curl http://localhost:8080/api/health` 返回 `{"status":"UP"}`。
 4. **起前端**：`cd frontend` 后 `npm install` 与 `npm run dev`，浏览器打开 `http://localhost:5173` 能看到登录页，用 `admin` / `123456` 登录进入管理员工作台。
 
@@ -111,7 +111,7 @@ docs/  agents 约定与 ADR
 - **新增迁移 V4–V8**：`V4__class.sql`（`classroom`，避开 `class` 关键字）、`V5__student.sql`、`V6__course.sql`、`V7__term.sql`、`V8__class_grade_and_head_teacher.sql`（班级补充年级与班主任）。已在旧库上顺序执行，`mvn test` 与 `mvn spring-boot:run` 都会自动迁移。
 - **权限分两类**：班级增删改与列表、学生列表与写操作、用户账号管理统一 `@RequireRole(ADMIN)`；班级详情额外放行给该班级的学生本人；课程与学期的读接口对所有已登录角色开放，写接口用方法级 `@RequireRole(ADMIN)` 收紧。方法级注解优先于类级，新增接口时注意别被类级注解误伤。
 - **学生详情放开给学生本人**：服务层比对 `student.user_account_id` 与当前账号 id，不匹配返回 403。教师读取学生档案与班级详情目前同样是 403，数据范围控制留到工单 06/07。
-- **删除学生时同步禁用关联账号**，否则已归档学生仍可登录；学生与账号的绑定字段 `user_account_id` 在新增/编辑接口中直接透传，前端暂不暴露。
+- **删除学生时同步禁用关联账号**，否则已归档学生仍可登录；学生与账号的绑定字段 `user_account_id` 在新增/编辑接口中原先只做透传、前端不暴露，**现已补齐前端入口与服务端校验**，见文末「学生档案与登录账号绑定」。
 - **唯一键不含软删除**：`student_no`、`classroom.name`、`course.code`、`term.name` 的唯一键覆盖已软删除行，删除后用同样的值重建会返回 409。若要允许复用，需要改成「未删除行唯一」的写法（例如唯一键加上 `deleted` 或改用应用层校验）。
 - **分页基座 `PageQuery` 已被真实接口使用**，`ProjectSkeletonApiTest` 里的分页探针仍在（仍计入 10 条骨架测试），可以后续清理。
 - **班级列表的学生数是逐行统计**，分页 10 条时是 10 次 count 查询；数据量上来后应改成一次 `group by` 聚合。
@@ -158,6 +158,16 @@ docs/  agents 约定与 ADR
 - **`V13__seed_data.sql` 补齐 `deleted = 0`**：第 8 段（选课）的 `user_account`、`offering` 两个 JOIN 原来漏了 `deleted = 0`，会把软删除的账号/开课关联进来，已补上；脚本头部补充了「JOIN 一律带 `deleted = 0`，`WHERE NOT EXISTS` 守卫刻意不带」的口径说明。守卫不加过滤是有原因的：各业务表唯一键覆盖软删除行，给守卫加 `deleted = 0` 会在软删除数据存在时触发唯一键冲突，脚本反而无法重复执行。
 - **改动已应用的迁移会撞 Flyway 校验和（一次性对齐，无自动 repair）**：V13 在交付前被补正，本地开发库的 `flyway_schema_history` 与之校验和不一致，直接启动会报 `Migration checksum mismatch`。处理方式是**一次性**对齐：`DELETE FROM flyway_schema_history WHERE version = '13';` 后重跑 `mvn test`，让 Flyway 重新应用 V13（脚本幂等，重复执行不报错，也不会重复插入数据）。代码里不保留任何自动 repair 机制——自动 repair 会在迁移执行到一半失败时也触发重试，可能重复执行数据迁移，并且永久放弃「已应用脚本被误改」的校验。其它环境（含全新库）无需任何额外操作。
 - **测试总量 118 条**：在 111 条基础上新增 7 条（`EnrollmentApiTest` 2、`GradeApiTest` 2、`ListSortingApiTest` 3）。
+
+### 学生档案与登录账号绑定
+
+- **问题**：规格要求「用户账号与学生档案一对一」，但此前前端表单没有「关联登录账号」字段（`userAccountId` 恒为 `null`），后端也不校验绑定关系。先建学生还是先建学生账号都会产生「孤儿档案 + 未绑定账号」，学生登录后调 `GET /api/me/enrollments` 会拿到 403「当前账号未绑定学生档案」。
+- **绑定入口在「学生管理」页**：新增/编辑学生的对话框里有「关联登录账号」下拉，数据取自 `GET /api/users?role=STUDENT&unbound=true&size=100`（只列未绑定的学生账号），清空即不绑定或解绑；编辑已绑定档案时当前账号不在该列表里，前端用学生响应里的 `accountUsername` 补一个选项。用户账号页只做提示（「学生档案」列显示已绑定/未绑定），不在那里建立绑定。
+- **接口变化**：学生请求体沿用既有 `userAccountId`（`null` 表示不绑定/解绑，更新时允许清空）；`StudentResponse` 与 `StudentDetailResponse` 增加 `accountUsername`（列表一次批量补齐账号用户名，不逐行查询）；`UserResponse` 增加 `boundStudent`（非学生账号恒为 `false`，同样批量查询，无 N+1）；`GET /api/users` 增加可选 `unbound` 参数，`unbound=true` 时用一次子查询排除已被未删除学生档案引用的账号。
+- **校验语义**（`StudentService.create/update`，`userAccountId` 非空时）：账号不存在或已软删除 → 404；账号角色不是 `STUDENT` → 400 `INVALID_PARAMETER`；该账号已被其它未删除学生档案绑定 → 409；传 `null` 不校验直接解绑。档案软删除后账号重新变成「未绑定」（`student.deleted = 0` 才参与判断）。
+- **解绑依赖 `Student.userAccountId` 的 `updateStrategy = ALWAYS`**：MyBatis-Plus 默认忽略 null 字段，不加这条注解 `updateById` 永远写不进 `null`，解绑会静默失效。
+- **无需新迁移**：`V5__student.sql` 已有 `idx_student_user_account_id`，`unbound` 子查询与绑定唯一性校验都走该索引。
+- **测试总量 126 条**：新增 `StudentAccountBindingApiTest` 8 条（绑定成功并回显账号名、账号不存在/已删除 404、非学生角色 400、重复绑定 409、解绑、`unbound` 筛选与 `boundStudent` 标记、学生列表回填 `accountUsername`）。
 
 ## 文档索引
 - [规格](.scratch/student-management/spec.md)：范围、数据模型、权限矩阵、API 契约、测试决策
