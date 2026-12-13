@@ -188,7 +188,7 @@ class StudentAccountBindingApiTest {
         Long classId = createClass(token, "绑定 2408");
         Long accountId = insertAccount("bind-list-student", "列表学生", "STUDENT", 0);
         createStudent(token, studentBody("BIND-010", "有账号", classId, "\"userAccountId\":" + accountId));
-        createStudent(token, studentBody("BIND-011", "无账号", classId, null));
+        createStudent(token, studentBody("BIND-011", "无账号", classId, "\"autoCreateAccount\":false"));
 
         mockMvc.perform(get("/api/students").param("classId", String.valueOf(classId))
                         .param("size", "100").header("Authorization", bearer(token)))
