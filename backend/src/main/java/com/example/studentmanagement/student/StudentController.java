@@ -36,7 +36,7 @@ public class StudentController {
     }
 
     @GetMapping("/{id}")
-    public StudentResponse get(@PathVariable Long id,
+    public StudentDetailResponse get(@PathVariable Long id,
             @RequestAttribute(AuthInterceptor.CURRENT_USER) AuthenticatedUser currentUser) {
         return studentService.get(id, currentUser);
     }

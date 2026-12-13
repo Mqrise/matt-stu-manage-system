@@ -13,6 +13,7 @@ import com.example.studentmanagement.student.Student;
 import com.example.studentmanagement.student.StudentMapper;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -40,19 +41,24 @@ public class GradeService {
     private final EnrollmentService enrollmentService;
 
     /**
-     * 批量提交成绩：逐条定位该开课下的选课记录并覆盖写入，不保留历史；
-     * 学生不在该开课的名单中时按引用不存在处理。
+     * 批量提交成绩：先定位全部选课记录再统一写入，批量中任一学生不在该开课名单时整批不落库；
+     * 成绩覆盖写入，不保留历史。
      */
+    @Transactional
     public List<GradeItemResponse> submit(Long offeringId, GradeRequest request, AuthenticatedUser currentUser) {
         Offering offering = findOffering(offeringId);
         if (currentUser.role() != Role.TEACHER || !Objects.equals(offering.getTeacherId(), currentUser.id())) {
             throw new ForbiddenException("没有访问该资源的权限");
         }
-        for (GradeRequest.GradeItem item : request.grades()) {
-            Enrollment enrollment = findEnrollment(offeringId, item.studentId());
+        List<GradeRequest.GradeItem> items = request.grades();
+        List<Enrollment> targets = new ArrayList<>(items.size());
+        for (GradeRequest.GradeItem item : items) {
+            targets.add(findEnrollment(offeringId, item.studentId()));
+        }
+        for (int index = 0; index < items.size(); index++) {
             Enrollment update = new Enrollment();
-            update.setId(enrollment.getId());
-            update.setScore(item.score());
+            update.setId(targets.get(index).getId());
+            update.setScore(items.get(index).score());
             enrollmentMapper.updateById(update);
         }
         return roster(offeringId);
