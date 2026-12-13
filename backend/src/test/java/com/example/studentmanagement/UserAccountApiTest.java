@@ -41,17 +41,17 @@ class UserAccountApiTest {
         mockMvc.perform(post("/api/users")
                         .header("Authorization", bearer(adminToken()))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"username\":\"teacher01\",\"password\":\"123456\","
+                        .content("{\"username\":\"create-user-teacher\",\"password\":\"123456\","
                                 + "\"name\":\"张老师\",\"role\":\"TEACHER\"}"))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.username").value("teacher01"))
+                .andExpect(jsonPath("$.username").value("create-user-teacher"))
                 .andExpect(jsonPath("$.name").value("张老师"))
                 .andExpect(jsonPath("$.role").value("TEACHER"))
                 .andExpect(jsonPath("$.enabled").value(true))
                 .andExpect(jsonPath("$.passwordHash").doesNotExist())
                 .andExpect(jsonPath("$.password").doesNotExist());
 
-        mockMvc.perform(loginRequest("teacher01", "123456"))
+        mockMvc.perform(loginRequest("create-user-teacher", "123456"))
                 .andExpect(status().isOk());
     }
 

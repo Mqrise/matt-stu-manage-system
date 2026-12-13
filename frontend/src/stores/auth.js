@@ -22,10 +22,16 @@ export const useAuthStore = defineStore('auth', () => {
     return data
   }
 
-  function signOut() {
-    token.value = ''
-    user.value = null
-    clearToken()
+  async function signOut() {
+    try {
+      await http.post('/auth/logout')
+    } catch {
+      // 注销接口失败（凭证已失效或网络异常）也要清空本地会话，不阻塞退出
+    } finally {
+      token.value = ''
+      user.value = null
+      clearToken()
+    }
   }
 
   return { token, user, isAuthenticated, login, loadCurrentUser, signOut }

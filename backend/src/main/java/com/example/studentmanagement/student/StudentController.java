@@ -36,14 +36,14 @@ public class StudentController {
     }
 
     @GetMapping("/{id}")
-    public StudentResponse get(@PathVariable Long id,
+    public StudentDetailResponse get(@PathVariable Long id,
             @RequestAttribute(AuthInterceptor.CURRENT_USER) AuthenticatedUser currentUser) {
         return studentService.get(id, currentUser);
     }
 
     @PostMapping
     @RequireRole(Role.ADMIN)
-    public ResponseEntity<StudentResponse> create(@Valid @RequestBody StudentRequest request) {
+    public ResponseEntity<StudentCreateResponse> create(@Valid @RequestBody StudentRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(studentService.create(request));
     }
 

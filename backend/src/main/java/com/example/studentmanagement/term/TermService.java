@@ -3,14 +3,18 @@ package com.example.studentmanagement.term;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.example.studentmanagement.common.api.PageQuery;
 import com.example.studentmanagement.common.api.PageResponse;
+import com.example.studentmanagement.common.api.SortWhitelist;
 import com.example.studentmanagement.common.exception.ConflictException;
 import com.example.studentmanagement.common.exception.ResourceNotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
+
+import java.util.Map;
 
 /**
  * 学期的增删改查：学期名称唯一，重复时返回 409；不存在时返回 404。
@@ -19,13 +23,21 @@ import org.springframework.util.StringUtils;
 @RequiredArgsConstructor
 public class TermService {
 
+    /** 学期列表允许的排序字段。 */
+    private static final Map<String, SFunction<Term, ?>> SORTS = Map.of(
+            "id", Term::getId,
+            "name", Term::getName,
+            "startDate", Term::getStartDate,
+            "endDate", Term::getEndDate);
+
     private final TermMapper termMapper;
 
     public PageResponse<TermResponse> list(PageQuery pageQuery, String keyword) {
-        LambdaQueryWrapper<Term> wrapper = Wrappers.<Term>lambdaQuery().orderByAsc(Term::getId);
+        LambdaQueryWrapper<Term> wrapper = Wrappers.lambdaQuery();
         if (StringUtils.hasText(keyword)) {
             wrapper.like(Term::getName, keyword.trim());
         }
+        SortWhitelist.apply(wrapper, pageQuery, SORTS, Term::getId);
         IPage<Term> page = termMapper.selectPage(
                 new Page<>(pageQuery.getPage(), pageQuery.getSize()), wrapper);
         return PageResponse.from(page.convert(TermResponse::from));

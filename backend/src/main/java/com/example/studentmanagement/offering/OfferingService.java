@@ -3,17 +3,21 @@ package com.example.studentmanagement.offering;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.example.studentmanagement.auth.AuthenticatedUser;
 import com.example.studentmanagement.auth.Role;
 import com.example.studentmanagement.auth.UserAccount;
 import com.example.studentmanagement.auth.UserAccountMapper;
 import com.example.studentmanagement.common.api.PageResponse;
+import com.example.studentmanagement.common.api.SortWhitelist;
 import com.example.studentmanagement.common.exception.ConflictException;
 import com.example.studentmanagement.common.exception.ForbiddenException;
 import com.example.studentmanagement.common.exception.ResourceNotFoundException;
 import com.example.studentmanagement.course.Course;
 import com.example.studentmanagement.course.CourseMapper;
+import com.example.studentmanagement.enrollment.Enrollment;
+import com.example.studentmanagement.enrollment.EnrollmentMapper;
 import com.example.studentmanagement.term.Term;
 import com.example.studentmanagement.term.TermMapper;
 import lombok.RequiredArgsConstructor;
@@ -28,14 +32,16 @@ import java.util.stream.Collectors;
 
 /**
  * 开课维护：管理员可读写全部开课，教师只能读取自己的开课，学生可读全部。
- * 已选人数依赖选课表（工单 07），当前固定返回 0。
+ * 已选人数按选课表实时统计。
  */
 @Service
 @RequiredArgsConstructor
 public class OfferingService {
 
-    /** 选课表建立前已选人数的占位值。 */
-    private static final int ENROLLED_PLACEHOLDER = 0;
+    /** 开课列表允许的排序字段（课程名、学期名等联表字段不参与排序）。 */
+    private static final Map<String, SFunction<Offering, ?>> SORTS = Map.of(
+            "id", Offering::getId,
+            "capacity", Offering::getCapacity);
 
     private final OfferingMapper offeringMapper;
 
@@ -45,17 +51,19 @@ public class OfferingService {
 
     private final UserAccountMapper userAccountMapper;
 
+    private final EnrollmentMapper enrollmentMapper;
+
     public PageResponse<OfferingResponse> list(OfferingQuery query, AuthenticatedUser currentUser) {
         Long teacherId = currentUser.role() == Role.TEACHER ? currentUser.id() : query.getTeacherId();
         LambdaQueryWrapper<Offering> wrapper = Wrappers.<Offering>lambdaQuery()
                 .eq(query.getCourseId() != null, Offering::getCourseId, query.getCourseId())
                 .eq(query.getTermId() != null, Offering::getTermId, query.getTermId())
-                .eq(teacherId != null, Offering::getTeacherId, teacherId)
-                .orderByAsc(Offering::getId);
+                .eq(teacherId != null, Offering::getTeacherId, teacherId);
+        SortWhitelist.apply(wrapper, query, SORTS, Offering::getId);
         IPage<Offering> page = offeringMapper.selectPage(
                 new Page<>(query.getPage(), query.getSize()), wrapper);
         return new PageResponse<>(
-                page.getTotal(), page.getCurrent(), page.getSize(), toResponses(page.getRecords()));
+                page.getTotal(), page.getCurrent(), page.getSize(), describe(page.getRecords()));
     }
 
     public OfferingResponse get(Long id, AuthenticatedUser currentUser) {
@@ -63,7 +71,7 @@ public class OfferingService {
         if (currentUser.role() == Role.TEACHER && !Objects.equals(offering.getTeacherId(), currentUser.id())) {
             throw new ForbiddenException("没有访问该资源的权限");
         }
-        return toResponses(List.of(offering)).get(0);
+        return describe(offering);
     }
 
     public OfferingResponse create(OfferingRequest request) {
@@ -72,7 +80,7 @@ public class OfferingService {
         Offering offering = new Offering();
         apply(offering, request);
         offeringMapper.insert(offering);
-        return toResponses(List.of(offering)).get(0);
+        return describe(offering);
     }
 
     public OfferingResponse update(Long id, OfferingRequest request) {
@@ -81,7 +89,7 @@ public class OfferingService {
         ensureUnique(request.courseId(), request.termId(), request.teacherId(), id);
         apply(offering, request);
         offeringMapper.updateById(offering);
-        return toResponses(List.of(offering)).get(0);
+        return describe(offering);
     }
 
     public void delete(Long id) {
@@ -128,7 +136,10 @@ public class OfferingService {
         }
     }
 
-    private List<OfferingResponse> toResponses(List<Offering> offerings) {
+    /**
+     * 供选课接口复用：批量补全开课的课程、学期、教师与已选人数信息。
+     */
+    public List<OfferingResponse> describe(List<Offering> offerings) {
         if (offerings.isEmpty()) {
             return List.of();
         }
@@ -138,20 +149,44 @@ public class OfferingService {
                 ids(offerings, Offering::getTermId)), Term::getId);
         Map<Long, UserAccount> teachers = byId(userAccountMapper.selectBatchIds(
                 ids(offerings, Offering::getTeacherId)), UserAccount::getId);
+        Map<Long, Integer> enrolledCounts = enrolledCounts(offerings);
 
         return offerings.stream()
-                .map(offering -> toResponse(offering, courses, terms, teachers))
+                .map(offering -> toResponse(offering, courses, terms, teachers, enrolledCounts))
                 .collect(Collectors.toList());
+    }
+
+    public OfferingResponse describe(Offering offering) {
+        return describe(List.of(offering)).get(0);
+    }
+
+    /**
+     * 按开课统计已选人数：一次查询取回本次涉及的全部选课记录，避免逐条 count。
+     */
+    private Map<Long, Integer> enrolledCounts(List<Offering> offerings) {
+        Set<Long> offeringIds = ids(offerings, Offering::getId);
+        if (offeringIds.isEmpty()) {
+            return Map.of();
+        }
+        return enrollmentMapper.selectList(Wrappers.<Enrollment>lambdaQuery()
+                        .select(Enrollment::getOfferingId)
+                        .in(Enrollment::getOfferingId, offeringIds))
+                .stream()
+                .collect(Collectors.groupingBy(Enrollment::getOfferingId, Collectors.counting()))
+                .entrySet()
+                .stream()
+                .collect(Collectors.toMap(Map.Entry::getKey, entry -> entry.getValue().intValue()));
     }
 
     private OfferingResponse toResponse(Offering offering,
                                         Map<Long, Course> courses,
                                         Map<Long, Term> terms,
-                                        Map<Long, UserAccount> teachers) {
+                                        Map<Long, UserAccount> teachers,
+                                        Map<Long, Integer> enrolledCounts) {
         Course course = courses.get(offering.getCourseId());
         Term term = terms.get(offering.getTermId());
         UserAccount teacher = teachers.get(offering.getTeacherId());
-        int enrolled = ENROLLED_PLACEHOLDER;
+        int enrolled = enrolledCounts.getOrDefault(offering.getId(), 0);
         return new OfferingResponse(
                 offering.getId(),
                 offering.getCourseId(),

@@ -1,12 +1,15 @@
 package com.example.studentmanagement.classroom;
 
+import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.example.studentmanagement.auth.AuthenticatedUser;
 import com.example.studentmanagement.auth.Role;
 import com.example.studentmanagement.common.api.PageQuery;
 import com.example.studentmanagement.common.api.PageResponse;
+import com.example.studentmanagement.common.api.SortWhitelist;
 import com.example.studentmanagement.common.exception.ConflictException;
 import com.example.studentmanagement.common.exception.ForbiddenException;
 import com.example.studentmanagement.common.exception.ResourceNotFoundException;
@@ -16,6 +19,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
+import java.util.Map;
+
 /**
  * 班级维护：名称唯一，删除前要求班级下没有未删除的学生；学生只能读取自己所属的班级。
  */
@@ -23,14 +28,23 @@ import org.springframework.util.StringUtils;
 @RequiredArgsConstructor
 public class ClassroomService {
 
+    /** 班级列表允许的排序字段。 */
+    private static final Map<String, SFunction<Classroom, ?>> SORTS = Map.of(
+            "id", Classroom::getId,
+            "name", Classroom::getName,
+            "grade", Classroom::getGrade,
+            "headTeacher", Classroom::getHeadTeacher,
+            "createdAt", Classroom::getCreatedAt);
+
     private final ClassroomMapper classroomMapper;
 
     private final StudentMapper studentMapper;
 
     public PageResponse<ClassroomResponse> list(PageQuery query) {
+        LambdaQueryWrapper<Classroom> wrapper = Wrappers.lambdaQuery();
+        SortWhitelist.apply(wrapper, query, SORTS, Classroom::getId);
         IPage<Classroom> page = classroomMapper.selectPage(
-                new Page<>(query.getPage(), query.getSize()),
-                Wrappers.<Classroom>lambdaQuery().orderByAsc(Classroom::getId));
+                new Page<>(query.getPage(), query.getSize()), wrapper);
         return PageResponse.from(page.convert(this::toResponse));
     }
 

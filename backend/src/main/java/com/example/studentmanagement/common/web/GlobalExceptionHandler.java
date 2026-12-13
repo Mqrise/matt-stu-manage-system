@@ -3,18 +3,21 @@ package com.example.studentmanagement.common.web;
 import com.example.studentmanagement.common.api.ApiError;
 import com.example.studentmanagement.common.exception.ConflictException;
 import com.example.studentmanagement.common.exception.ForbiddenException;
+import com.example.studentmanagement.common.exception.InvalidParameterException;
 import com.example.studentmanagement.common.exception.ResourceNotFoundException;
 import com.example.studentmanagement.common.exception.UnauthorizedException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.validation.BindException;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.servlet.NoHandlerFoundException;
+import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -27,7 +30,11 @@ import java.util.Map;
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
-    @ExceptionHandler({ResourceNotFoundException.class, NoHandlerFoundException.class})
+    /**
+     * 未知路径：既覆盖没有对应处理器的路径，也覆盖静态资源托管下找不到文件的路径
+     * （前端路由由静态资源解析器回退到 index.html，不会走到这里）。
+     */
+    @ExceptionHandler({ResourceNotFoundException.class, NoHandlerFoundException.class, NoResourceFoundException.class})
     public ResponseEntity<ApiError> handleNotFound(Exception ex) {
         String message = ex instanceof ResourceNotFoundException ? ex.getMessage() : "请求的资源不存在";
         return ResponseEntity.status(HttpStatus.NOT_FOUND)
@@ -76,6 +83,15 @@ public class GlobalExceptionHandler {
     }
 
     /**
+     * 请求参数不合法，例如排序字段不在白名单内或排序方向不是 asc/desc。
+     */
+    @ExceptionHandler(InvalidParameterException.class)
+    public ResponseEntity<ApiError> handleInvalidParameter(InvalidParameterException ex) {
+        return ResponseEntity.badRequest()
+                .body(new ApiError("INVALID_PARAMETER", ex.getMessage(), ex.getDetails()));
+    }
+
+    /**
      * 查询参数类型无法转换，例如 page=abc。
      */
     @ExceptionHandler(MethodArgumentTypeMismatchException.class)
@@ -83,6 +99,15 @@ public class GlobalExceptionHandler {
         Map<String, String> details = Collections.singletonMap(ex.getName(), "参数格式不正确");
         return ResponseEntity.badRequest()
                 .body(new ApiError("INVALID_PARAMETER", "请求参数不合法", details));
+    }
+
+    /**
+     * 请求体无法解析，例如成绩传了小数或非数字字符串。
+     */
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<ApiError> handleUnreadableBody(HttpMessageNotReadableException ex) {
+        return ResponseEntity.badRequest()
+                .body(new ApiError("INVALID_PARAMETER", "请求参数不合法", null));
     }
 
     @ExceptionHandler(Exception.class)
