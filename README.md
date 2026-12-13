@@ -143,7 +143,7 @@ docs/  agents 约定与 ADR
 - **开课名单、成绩单、我的选课不分页**：`GET /offerings/{id}/enrollments`、`GET /offerings/{id}/grades` 返回完整数组，因为名单规模受开课容量约束，且「录入成绩」需要一次取全整张表来批量提交与回显；`GET /me/enrollments` 还要一次算出已选/可选/历史三组。真要超出容量设定时再改分页或远程搜索。
 - **成绩提交体是 `{grades: [{studentId, score}]}`**：规格字面写「批量提交 `{studentId, score}` 列表」，实现用 `grades` 包一层，好处是请求体仍是对象、以后能加字段（例如按学期提交），前端按此实现。差异只在信封，语义未变。
 - **`revoked_token` 不加软删除与 `updated_at`**：它是 JWT 黑名单，只在注销时插入、到期后被惰性清理物理删除，没有「修改」语义；加软删除会让 `jti` 唯一键与清理逻辑都变复杂。这是与业务表软删除惯例的有意例外，见 `V12__revoked_token.sql` 注释。
-- **种子学期日期与「可选开课」联动**：`V13__seed_data.sql` 把 `2026-2027 学年第一学期`（`2026-09-07`–`2027-01-15`）当作当前学期，学生端「可选开课」只列 `term.end_date` 不早于今天的开课。当前日期超出该区间时「可选开课」为空属于预期行为。要长期演示得改种子学期日期，而改动已应用的迁移会触发 Flyway 校验和校验（处理方式见下节）。
+- **种子学期日期与「可选开课」联动**：`V13__seed_data.sql` 把 `2026-2027 学年第一学期`（`2026-09-07`–`2027-01-15`）当作当前学期，学生端「可选开课」只列 `term.end_date` 不早于今天的开课。当前日期超出该区间时「可选开课」为空属于预期行为。要长期演示得改种子学期日期；改动已应用的迁移会触发 Flyway 校验和校验，需要对开发库做一次性历史对齐（见下节）。
 - **教师的数据范围只落到「开课」一级（规格冲突，需产品决策）**：规格要求教师读「自己任课的班级/学生」，但数据模型里 `offering` 只关联 `course`/`term`/`user_account`，与 `classroom` 没有任何关联字段，无法在不臆造关系的前提下实现。因此教师读学生档案与班级详情仍返回 403，等产品补出「开课↔班级」的关联后再实现。
 - **排序字段白名单**：六个分页列表已支持 `sort` + `order`（`asc`/`desc`），非法字段或方向返回 400 `INVALID_PARAMETER`，缺省仍按 id 升序；允许字段见各 Service 顶部的 `SORTS` 常量，联表字段（班级名、课程名、教师名）不参与排序。
 
@@ -156,7 +156,7 @@ docs/  agents 约定与 ADR
 - **学生详情回填选课与成绩**：`GET /api/students/{id}` 改用 `StudentDetailResponse`，新增 `enrollments`（`offeringId`、`courseCode`、`courseName`、`termName`、`score`，待录入为 `null`）；管理员可读全部，学生只能读自己，教师仍 403。前端学生详情抽屉新增「选课与成绩」表格，待录入显示标签。
 - **排序白名单**：`PageQuery` 增加 `sort`/`order`，新增 `SortWhitelist` 与 `InvalidParameterException`（→ 400 `INVALID_PARAMETER`），六个列表接口统一接入。
 - **`V13__seed_data.sql` 补齐 `deleted = 0`**：第 8 段（选课）的 `user_account`、`offering` 两个 JOIN 原来漏了 `deleted = 0`，会把软删除的账号/开课关联进来，已补上；脚本头部补充了「JOIN 一律带 `deleted = 0`，`WHERE NOT EXISTS` 守卫刻意不带」的口径说明。守卫不加过滤是有原因的：各业务表唯一键覆盖软删除行，给守卫加 `deleted = 0` 会在软删除数据存在时触发唯一键冲突，脚本反而无法重复执行。
-- **改动已应用的迁移会撞 Flyway 校验和**：V13 早就在开发库应用，改文件内容会让校验和不一致，启动直接报 `Migration checksum mismatch`。为此新增 `common/config/FlywayConfig`：迁移失败时先 `repair()` 对齐历史校验和再重试一次，其它迁移错误原样抛出。效果是修种子脚本后直接 `mvn test` / `mvn spring-boot:run` 即可，无需手工执行 `flyway repair`，也没有手工改动 `flyway_schema_history`。副作用是「已应用脚本被误改」不再靠校验和拦截，改动提交前要看 diff。
+- **改动已应用的迁移会撞 Flyway 校验和（一次性对齐，无自动 repair）**：V13 在交付前被补正，本地开发库的 `flyway_schema_history` 与之校验和不一致，直接启动会报 `Migration checksum mismatch`。处理方式是**一次性**对齐：`DELETE FROM flyway_schema_history WHERE version = '13';` 后重跑 `mvn test`，让 Flyway 重新应用 V13（脚本幂等，重复执行不报错，也不会重复插入数据）。代码里不保留任何自动 repair 机制——自动 repair 会在迁移执行到一半失败时也触发重试，可能重复执行数据迁移，并且永久放弃「已应用脚本被误改」的校验。其它环境（含全新库）无需任何额外操作。
 - **测试总量 118 条**：在 111 条基础上新增 7 条（`EnrollmentApiTest` 2、`GradeApiTest` 2、`ListSortingApiTest` 3）。
 
 ## 文档索引
