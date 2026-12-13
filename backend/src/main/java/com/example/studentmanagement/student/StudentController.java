@@ -43,7 +43,7 @@ public class StudentController {
 
     @PostMapping
     @RequireRole(Role.ADMIN)
-    public ResponseEntity<StudentResponse> create(@Valid @RequestBody StudentRequest request) {
+    public ResponseEntity<StudentCreateResponse> create(@Valid @RequestBody StudentRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED).body(studentService.create(request));
     }
 

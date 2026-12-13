@@ -2,7 +2,7 @@
 
 单校、单实例的学生管理系统：后端提供 REST API，前端提供 Web 界面，管理员、教师、学生三种角色各用一套工作界面。
 
-**当前状态：工单 01–10 全部完成，三个角色可完成「建班级与学生 → 建课程/学期/开课 → 选课 → 录成绩 → 查成绩」的端到端流程。学生档案与登录账号的绑定已补齐（见文末「学生档案与登录账号绑定」）。**
+**当前状态：工单 01–10 全部完成，三个角色可完成「建班级与学生 → 建课程/学期/开课 → 选课 → 录成绩 → 查成绩」的端到端流程。学生档案与登录账号的绑定已补齐，且新增学生默认「建档即开号」（见文末「学生档案与登录账号绑定」）。**
 
 需求范围见[规格](.scratch/student-management/spec.md)，逐张工单在[工单目录](.scratch/student-management/issues/)。
 
@@ -22,7 +22,7 @@
 每步都有完成标准，四步全过说明本地环境可用。
 
 1. **准备数据库**：`mysql -uroot -p123456 -e "CREATE DATABASE IF NOT EXISTS student_management DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci; select 1"` 返回结果即成功。库不存在时这一步会建出来，已存在则无副作用；建表交给 Flyway，不要手动建业务表。
-2. **跑后端测试**：`cd backend` 后 `mvn test`，126 条集成测试全绿，日志出现 `Successfully applied 13 migrations`（空库首次执行时）。
+2. **跑后端测试**：`cd backend` 后 `mvn test`，131 条集成测试全绿，日志出现 `Successfully applied 13 migrations`（空库首次执行时）。
 3. **起后端**：`mvn spring-boot:run`，`curl http://localhost:8080/api/health` 返回 `{"status":"UP"}`。
 4. **起前端**：`cd frontend` 后 `npm install` 与 `npm run dev`，浏览器打开 `http://localhost:5173` 能看到登录页，用 `admin` / `123456` 登录进入管理员工作台。
 
@@ -168,6 +168,17 @@ docs/  agents 约定与 ADR
 - **解绑依赖 `Student.userAccountId` 的 `updateStrategy = ALWAYS`**：MyBatis-Plus 默认忽略 null 字段，不加这条注解 `updateById` 永远写不进 `null`，解绑会静默失效。
 - **无需新迁移**：`V5__student.sql` 已有 `idx_student_user_account_id`，`unbound` 子查询与绑定唯一性校验都走该索引。
 - **测试总量 126 条**：新增 `StudentAccountBindingApiTest` 8 条（绑定成功并回显账号名、账号不存在/已删除 404、非学生角色 400、重复绑定 409、解绑、`unbound` 筛选与 `boundStudent` 标记、学生列表回填 `accountUsername`）。
+
+### 建档即开号（新增学生默认创建登录账号）
+
+- **规则**：管理员新增学生时，表单里「同时创建登录账号（用户名=学号）」默认勾选。保存后由后端在同一事务内创建并绑定一个学生账号：用户名=学号、显示名=学生姓名、角色 `STUDENT`、启用。取消勾选则不建号（也可以改为关联已有账号）。
+- **优先级**：显式传了 `userAccountId` → 按既有校验绑定该账号且不建号；否则缺省或 `autoCreateAccount=true` → 自动开号；显式 `autoCreateAccount=false` → 只建档案不建号。编辑（PUT）不自动建号，`autoCreateAccount` 被忽略。
+- **用户名与密码**：用户名固定为学号；初始密码取 `app.student.default-password`（默认 `123456`，可用环境变量 `STUDENT_DEFAULT_PASSWORD` 覆盖），与其他账号一样以 BCrypt 存储。改密码走用户账号页的「重置密码」（`POST /api/users/{id}/reset-password`）或账号本人在顶栏改密码。
+- **接口契约**：`POST /api/students` 请求体新增可选 `autoCreateAccount`（布尔，缺省 `true`）；响应改为创建专用结构 `StudentCreateResponse`，在列表字段之上多一个 `initialPassword`，仅本次自动建号时非空、其余情况为 `null`。列表与详情响应的结构未变。
+- **冲突语义**：学号与已有 `user_account.username` 重复时返回 409「登录账号已存在，用户名与学号相同」，不会静默复用别的账号。唯一键覆盖软删除行，所以已软删除的同名账号也会命中 409。
+- **事务**：学生插入与账号插入在 `StudentService.create` 的同一 `@Transactional` 内，任一失败整体回滚，不会留下「有账号没档案」或「有档案没账号」的半成品。
+- **取消勾选后怎么补账号**：编辑该学生 → 「登录账号」下拉里选一个未绑定的学生账号（下拉取 `GET /api/users?role=STUDENT&unbound=true`）；如需新账号，先在「用户账号」页建一个学生账号再回来绑定（此时用户名由管理员自定，不强制等于学号）。
+- **测试总量 131 条**：新增 `StudentAutoAccountApiTest` 5 条（缺省自动开号且能用学号+初始密码登录、显式关闭不建号、显式传账号只绑定不建号、学号与账号同名 409、账号插入失败时学生与账号一并回滚）。回滚用例不参与测试事务（`Propagation.NOT_SUPPORTED`）才能观察到真实回滚，自建数据在 `finally` 里物理清理，因此该用例会短暂提交一行班级与软删除学生记录后再删除。
 
 ## 文档索引
 - [规格](.scratch/student-management/spec.md)：范围、数据模型、权限矩阵、API 契约、测试决策

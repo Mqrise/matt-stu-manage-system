@@ -41,4 +41,10 @@ public class StudentRequest {
     private LocalDate enrollmentDate;
 
     private Long userAccountId;
+
+    /**
+     * 新增时是否自动创建并绑定登录账号（用户名=学号），缺省视为 true；
+     * 显式传了 userAccountId 时不生效，编辑时忽略。
+     */
+    private Boolean autoCreateAccount;
 }
