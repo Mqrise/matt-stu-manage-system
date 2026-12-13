@@ -29,3 +29,10 @@
 - 前端：`ClassesView.vue` 提供班级增删改查、学生数统计与「查看学生」跳转（`/admin/students?classId=`），表单可填年级与班主任；`StudentsView.vue` 提供搜索、班级与学籍状态筛选、分页、详情抽屉，并在进入时读取 `classId` 查询参数初始化筛选。
 - 取舍：详情中的「选课与成绩」依赖 `offering`、`enrollment`、`grade` 表，属于工单 06–08，本工单未实现，接口响应暂不包含这两个字段，待 07/08 落地后回填详情；教师可读的学生与班级范围留到工单 06/07 再放开，目前教师读取任意学生档案或班级详情返回 403。
 - 已验证：`ClassroomStudentApiTest` 19 条集成测试全绿（含班级年级/班主任、学生读自己班级 200 与读其他班级 403）；全量 `mvn test` 65 条通过；`npm run build` 通过；浏览器验收班级新增、学生页与筛选入口正常。
+
+### 审查修复记录
+
+- **详情已回填选课与成绩**：`GET /api/students/{id}` 改用 `StudentDetailResponse`，在原字段之后新增 `enrollments` 数组（`offeringId`、`courseCode`、`courseName`、`termName`、`score`，成绩为 `null` 表示待录入），数据由 `EnrollmentService.summariesOf` 按学生汇总。权限保持原状：管理员可读全部、学生只能读自己、教师 403。
+- **列表响应不变**：`StudentResponse` 结构未改，`enrollments` 只出现在详情，不影响学生分页列表的报文。
+- **前端**：`StudentsView.vue` 学生详情抽屉新增「选课与成绩」表格（课程编号、课程名称、学期、成绩，待录入用标签标记），抽屉宽度放宽到 560px。
+- **测试**：回填行为由 `GradeApiTest` 覆盖（详情含两条选课、已录入成绩、待录入 `null`、学生读他人详情 403）。

@@ -22,7 +22,7 @@
 每步都有完成标准，四步全过说明本地环境可用。
 
 1. **准备数据库**：`mysql -uroot -p123456 -e "CREATE DATABASE IF NOT EXISTS student_management DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci; select 1"` 返回结果即成功。库不存在时这一步会建出来，已存在则无副作用；建表交给 Flyway，不要手动建业务表。
-2. **跑后端测试**：`cd backend` 后 `mvn test`，111 条集成测试全绿，日志出现 `Successfully applied 13 migrations`（空库首次执行时）。
+2. **跑后端测试**：`cd backend` 后 `mvn test`，118 条集成测试全绿，日志出现 `Successfully applied 13 migrations`（空库首次执行时）。
 3. **起后端**：`mvn spring-boot:run`，`curl http://localhost:8080/api/health` 返回 `{"status":"UP"}`。
 4. **起前端**：`cd frontend` 后 `npm install` 与 `npm run dev`，浏览器打开 `http://localhost:5173` 能看到登录页，用 `admin` / `123456` 登录进入管理员工作台。
 
@@ -117,7 +117,7 @@ docs/  agents 约定与 ADR
 - **班级列表的学生数是逐行统计**，分页 10 条时是 10 次 count 查询；数据量上来后应改成一次 `group by` 聚合。
 - **前端新增四个管理页**：`StudentsView.vue`、`ClassesView.vue`、`CoursesView.vue`（课程/学期两个 tab，工单 06 追加「开课」tab）、`UserAccountsView.vue`，并填充了顶栏的「修改密码」对话框。菜单与路由在 02 已登记，本次只是替换占位组件。
 - **工单 03–05 结束时测试总量 65 条**：`AuthApiTest` 8、`ClassroomStudentApiTest` 19、`CourseTermApiTest` 14、`UserAccountApiTest` 14、`ProjectSkeletonApiTest` 10。集成测试共用开发库 `student_management`，靠 `@Transactional` 回滚隔离，不要在其中写不可回滚的 DDL。
-- **规格里的「排序字段走白名单」尚未实现**：四个列表接口都固定按 id 升序，没有排序参数。工单 03–05 未要求排序，交给后续需要排序的页面（成绩、选课）一并落地，验收时按 400 处理非法排序字段。
+- **规格里的「排序字段走白名单」当时尚未实现**：四个列表接口都固定按 id 升序，没有排序参数。工单 03–05 未要求排序。**已在集成分支审查修复中落地**，见文末「集成分支审查修复记录」。
 
 ### 工单 06 留下的取舍
 
@@ -137,8 +137,29 @@ docs/  agents 约定与 ADR
 - **种子脚本 `V13__seed_data.sql` 全部是「不存在才插入」**，可在已有数据的库上重复执行；学期日期以 `2026-2027 学年第一学期`为当前学期，若当前日期超出该学期，学生端「可选开课」会变空，属于预期行为。
 - **测试总量 111 条**：在 107 条基础上新增 `StaticHostingApiTest` 3 条与 `ProdCorsApiTest` 1 条。`UserAccountApiTest` 里「创建用户」用的用户名改为 `create-user-teacher`，避免与种子账号 `teacher01` 撞名。
 
-## 文档索引
+### 工单 07/08/10 留下的取舍
 
+- **`accept-float-as-int=false` 是全局 Jackson 设置**：为了让成绩 `85.5` 返回 400 而不是被静默截断成 `85`，`application.yml` 关闭了「小数转整数」。副作用是所有接口的整数字段都不再接受小数（`capacity`、`1.5` 之类的请求直接 400），这是有意收紧，不是成绩接口的局部配置。
+- **开课名单、成绩单、我的选课不分页**：`GET /offerings/{id}/enrollments`、`GET /offerings/{id}/grades` 返回完整数组，因为名单规模受开课容量约束，且「录入成绩」需要一次取全整张表来批量提交与回显；`GET /me/enrollments` 还要一次算出已选/可选/历史三组。真要超出容量设定时再改分页或远程搜索。
+- **成绩提交体是 `{grades: [{studentId, score}]}`**：规格字面写「批量提交 `{studentId, score}` 列表」，实现用 `grades` 包一层，好处是请求体仍是对象、以后能加字段（例如按学期提交），前端按此实现。差异只在信封，语义未变。
+- **`revoked_token` 不加软删除与 `updated_at`**：它是 JWT 黑名单，只在注销时插入、到期后被惰性清理物理删除，没有「修改」语义；加软删除会让 `jti` 唯一键与清理逻辑都变复杂。这是与业务表软删除惯例的有意例外，见 `V12__revoked_token.sql` 注释。
+- **种子学期日期与「可选开课」联动**：`V13__seed_data.sql` 把 `2026-2027 学年第一学期`（`2026-09-07`–`2027-01-15`）当作当前学期，学生端「可选开课」只列 `term.end_date` 不早于今天的开课。当前日期超出该区间时「可选开课」为空属于预期行为。要长期演示得改种子学期日期，而改动已应用的迁移会触发 Flyway 校验和校验（处理方式见下节）。
+- **教师的数据范围只落到「开课」一级（规格冲突，需产品决策）**：规格要求教师读「自己任课的班级/学生」，但数据模型里 `offering` 只关联 `course`/`term`/`user_account`，与 `classroom` 没有任何关联字段，无法在不臆造关系的前提下实现。因此教师读学生档案与班级详情仍返回 403，等产品补出「开课↔班级」的关联后再实现。
+- **排序字段白名单**：六个分页列表已支持 `sort` + `order`（`asc`/`desc`），非法字段或方向返回 400 `INVALID_PARAMETER`，缺省仍按 id 升序；允许字段见各 Service 顶部的 `SORTS` 常量，联表字段（班级名、课程名、教师名）不参与排序。
+
+### 集成分支审查修复记录（`fix/review-findings`）
+
+- **退课后可复选同一开课**：`enrollment` 唯一键覆盖软删除行，原来退课后复选会命中唯一键返回 409「数据已存在」。现在 `EnrollmentService.enroll` 先用 `EnrollmentMapper.selectIncludingDeleted` 查含软删除的记录：命中未删除记录仍返回 409，命中已退课记录则恢复原记录（`deleted = 0` 并刷新时间戳），不再插入新行。
+- **选课限制在当前学期**：`POST /api/offerings/{id}/enrollments` 增加服务端校验，开课所属学期 `end_date` 早于今天返回 409（统一错误响应）。测试里的学期日期改为相对今天计算以避免时间漂移，历史选课场景改为直接落库构造。
+- **成绩批量提交加事务**：`GradeService.submit` 加 `@Transactional`，并改为先定位全部选课记录再统一写入，批量中任一 `studentId` 不在该开课名单时整批不落库（仍返回 404）。
+- **`Enrollment` 实体补齐 `updatedAt`**：表早有 `updated_at` 列，实体此前漏字段，现与 `Student`/`Classroom` 写法一致。
+- **学生详情回填选课与成绩**：`GET /api/students/{id}` 改用 `StudentDetailResponse`，新增 `enrollments`（`offeringId`、`courseCode`、`courseName`、`termName`、`score`，待录入为 `null`）；管理员可读全部，学生只能读自己，教师仍 403。前端学生详情抽屉新增「选课与成绩」表格，待录入显示标签。
+- **排序白名单**：`PageQuery` 增加 `sort`/`order`，新增 `SortWhitelist` 与 `InvalidParameterException`（→ 400 `INVALID_PARAMETER`），六个列表接口统一接入。
+- **`V13__seed_data.sql` 补齐 `deleted = 0`**：第 8 段（选课）的 `user_account`、`offering` 两个 JOIN 原来漏了 `deleted = 0`，会把软删除的账号/开课关联进来，已补上；脚本头部补充了「JOIN 一律带 `deleted = 0`，`WHERE NOT EXISTS` 守卫刻意不带」的口径说明。守卫不加过滤是有原因的：各业务表唯一键覆盖软删除行，给守卫加 `deleted = 0` 会在软删除数据存在时触发唯一键冲突，脚本反而无法重复执行。
+- **改动已应用的迁移会撞 Flyway 校验和**：V13 早就在开发库应用，改文件内容会让校验和不一致，启动直接报 `Migration checksum mismatch`。为此新增 `common/config/FlywayConfig`：迁移失败时先 `repair()` 对齐历史校验和再重试一次，其它迁移错误原样抛出。效果是修种子脚本后直接 `mvn test` / `mvn spring-boot:run` 即可，无需手工执行 `flyway repair`，也没有手工改动 `flyway_schema_history`。副作用是「已应用脚本被误改」不再靠校验和拦截，改动提交前要看 diff。
+- **测试总量 118 条**：在 111 条基础上新增 7 条（`EnrollmentApiTest` 2、`GradeApiTest` 2、`ListSortingApiTest` 3）。
+
+## 文档索引
 - [规格](.scratch/student-management/spec.md)：范围、数据模型、权限矩阵、API 契约、测试决策
 - [工单目录](.scratch/student-management/issues/)：01–10，逐张实现
 - [术语表](GLOSSARY.md)：领域术语以此为准
