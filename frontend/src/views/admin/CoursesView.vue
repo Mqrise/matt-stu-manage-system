@@ -3,7 +3,13 @@ import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import http from '../../api/http'
 
+const TONES = ['indigo', 'orange', 'green', 'violet', 'teal']
+
 const activeTab = ref('course')
+
+function toneFor(index) {
+  return `tone-${TONES[index % TONES.length]}`
+}
 
 // ---------------- 课程 ----------------
 const courses = ref([])
@@ -49,12 +55,6 @@ function searchCourses() {
 
 function changeCoursePage(page) {
   coursePage.page = page
-  loadCourses()
-}
-
-function changeCourseSize(size) {
-  coursePage.size = size
-  coursePage.page = 1
   loadCourses()
 }
 
@@ -165,12 +165,6 @@ function changeTermPage(page) {
   loadTerms()
 }
 
-function changeTermSize(size) {
-  termPage.size = size
-  termPage.page = 1
-  loadTerms()
-}
-
 function openTermDialog(row) {
   termForm.id = row?.id ?? null
   termForm.name = row?.name ?? ''
@@ -253,6 +247,16 @@ const offeringRules = {
   capacity: [{ required: true, message: '请输入容量', trigger: 'change' }]
 }
 
+function capacityPct(offering) {
+  const capacity = offering.capacity || 0
+  return capacity ? Math.round(((offering.enrolled || 0) / capacity) * 100) : 0
+}
+
+function offeringTone(row) {
+  const index = courseOptions.value.findIndex((course) => course.id === row.courseId)
+  return toneFor(Math.max(0, index))
+}
+
 async function loadOfferings() {
   offeringLoading.value = true
   try {
@@ -285,12 +289,6 @@ async function loadOfferingOptions() {
 
 function changeOfferingPage(page) {
   offeringPage.page = page
-  loadOfferings()
-}
-
-function changeOfferingSize(size) {
-  offeringPage.size = size
-  offeringPage.page = 1
   loadOfferings()
 }
 
@@ -370,133 +368,154 @@ onMounted(() => {
 
 <template>
   <div>
-    <h2 class="page-title">课程与开课</h2>
-
-    <el-tabs v-model="activeTab">
-      <el-tab-pane label="课程" name="course">
-        <div class="toolbar">
-          <el-input
-            v-model="courseKeyword"
-            class="search"
-            placeholder="搜索课程编号或名称"
-            clearable
-            @keyup.enter="searchCourses"
-            @clear="searchCourses"
-          />
-          <el-button type="primary" @click="searchCourses">查询</el-button>
-          <el-button type="primary" @click="openCourseDialog()">新增课程</el-button>
+    <div class="pg-head">
+      <div>
+        <h1>课程与开课</h1>
+        <p>课程模板跨学期复用 · 开课绑定学期、教师与容量</p>
+      </div>
+      <div class="pg-actions">
+        <div class="pg-seg">
+          <button type="button" :class="{ on: activeTab === 'course' }" @click="activeTab = 'course'">
+            课程模板
+          </button>
+          <button type="button" :class="{ on: activeTab === 'term' }" @click="activeTab = 'term'">学期</button>
+          <button type="button" :class="{ on: activeTab === 'offering' }" @click="activeTab = 'offering'">
+            开课安排
+          </button>
         </div>
+      </div>
+    </div>
 
-        <el-table v-loading="courseLoading" :data="courses" border>
-          <el-table-column prop="code" label="课程编号" min-width="120" />
-          <el-table-column prop="name" label="课程名称" min-width="180" />
-          <el-table-column prop="credits" label="学分" width="100" />
-          <el-table-column label="操作" width="150" fixed="right">
-            <template #default="{ row }">
-              <el-button link type="primary" @click="openCourseDialog(row)">编辑</el-button>
-              <el-button link type="danger" @click="removeCourse(row)">删除</el-button>
-            </template>
-          </el-table-column>
-          <template #empty>
-            <el-empty description="暂无课程" />
-          </template>
-        </el-table>
-
-        <el-pagination
-          class="pager"
-          :current-page="coursePage.page"
-          :page-size="coursePage.size"
-          :page-sizes="[10, 20, 50]"
-          :total="coursePage.total"
-          layout="total, sizes, prev, pager, next"
-          @current-change="changeCoursePage"
-          @size-change="changeCourseSize"
+    <template v-if="activeTab === 'course'">
+      <div class="pg-toolbar">
+        <el-input
+          v-model="courseKeyword"
+          class="search"
+          placeholder="搜索课程编号或名称"
+          clearable
+          @keyup.enter="searchCourses"
+          @clear="searchCourses"
         />
-      </el-tab-pane>
+        <button class="pg-btn sm" type="button" @click="searchCourses">查询</button>
+        <button class="pg-btn pri sm push" type="button" @click="openCourseDialog()">新增课程</button>
+      </div>
 
-      <el-tab-pane label="学期" name="term">
-        <div class="toolbar">
-          <el-input
-            v-model="termKeyword"
-            class="search"
-            placeholder="搜索学期名称"
-            clearable
-            @keyup.enter="searchTerms"
-            @clear="searchTerms"
-          />
-          <el-button type="primary" @click="searchTerms">查询</el-button>
-          <el-button type="primary" @click="openTermDialog()">新增学期</el-button>
+      <div v-loading="courseLoading" class="strips">
+        <div v-for="(course, index) in courses" :key="course.id" class="pg-strip course-strip" :class="toneFor(index)">
+          <div>
+            <span class="code">{{ course.code }}</span>
+            <span class="name">{{ course.name }}</span>
+          </div>
+          <div class="sub">{{ course.credits }} 学分</div>
+          <div class="right">
+            <el-button link type="primary" @click="openCourseDialog(course)">编辑</el-button>
+            <el-button link type="danger" @click="removeCourse(course)">删除</el-button>
+          </div>
         </div>
+        <div v-if="!courseLoading && courses.length === 0" class="pg-empty">暂无课程</div>
+      </div>
 
-        <el-table v-loading="termLoading" :data="terms" border>
-          <el-table-column prop="name" label="学期名称" min-width="180" />
-          <el-table-column prop="startDate" label="开始日期" width="140" />
-          <el-table-column prop="endDate" label="结束日期" width="140" />
-          <el-table-column label="操作" width="150" fixed="right">
-            <template #default="{ row }">
-              <el-button link type="primary" @click="openTermDialog(row)">编辑</el-button>
-              <el-button link type="danger" @click="removeTerm(row)">删除</el-button>
-            </template>
-          </el-table-column>
-          <template #empty>
-            <el-empty description="暂无学期" />
-          </template>
-        </el-table>
+      <el-pagination
+        class="pager"
+        layout="total, prev, pager, next"
+        :total="coursePage.total"
+        :page-size="coursePage.size"
+        :current-page="coursePage.page"
+        @current-change="changeCoursePage"
+      />
+    </template>
 
-        <el-pagination
-          class="pager"
-          :current-page="termPage.page"
-          :page-size="termPage.size"
-          :page-sizes="[10, 20, 50]"
-          :total="termPage.total"
-          layout="total, sizes, prev, pager, next"
-          @current-change="changeTermPage"
-          @size-change="changeTermSize"
+    <template v-else-if="activeTab === 'term'">
+      <div class="pg-toolbar">
+        <el-input
+          v-model="termKeyword"
+          class="search"
+          placeholder="搜索学期名称"
+          clearable
+          @keyup.enter="searchTerms"
+          @clear="searchTerms"
         />
-      </el-tab-pane>
+        <button class="pg-btn sm" type="button" @click="searchTerms">查询</button>
+        <button class="pg-btn pri sm push" type="button" @click="openTermDialog()">新增学期</button>
+      </div>
 
-      <el-tab-pane label="开课" name="offering">
-        <div class="toolbar">
-          <el-button type="primary" @click="openOfferingDialog()">新增开课</el-button>
+      <div v-loading="termLoading" class="strips">
+        <div v-for="term in terms" :key="term.id" class="pg-strip term-strip tone-indigo">
+          <div>
+            <span class="code">学期</span>
+            <span class="name">{{ term.name }}</span>
+          </div>
+          <div class="sub">
+            <span class="sub-label">开始</span>{{ term.startDate }}
+          </div>
+          <div class="sub">
+            <span class="sub-label">结束</span>{{ term.endDate }}
+          </div>
+          <div class="right">
+            <el-button link type="primary" @click="openTermDialog(term)">编辑</el-button>
+            <el-button link type="danger" @click="removeTerm(term)">删除</el-button>
+          </div>
         </div>
+        <div v-if="!termLoading && terms.length === 0" class="pg-empty">暂无学期</div>
+      </div>
 
-        <el-table v-loading="offeringLoading" :data="offerings" border>
-          <el-table-column label="课程" min-width="200">
-            <template #default="{ row }">{{ row.courseCode }} {{ row.courseName }}</template>
-          </el-table-column>
-          <el-table-column prop="termName" label="学期" min-width="160" />
-          <el-table-column prop="teacherName" label="授课教师" min-width="120" />
-          <el-table-column label="已选/容量" width="120">
-            <template #default="{ row }">{{ row.enrolled }} / {{ row.capacity }}</template>
-          </el-table-column>
-          <el-table-column label="是否已满" width="110">
-            <template #default="{ row }">
-              <el-tag :type="row.full ? 'danger' : 'success'">{{ row.full ? '已满' : '未满' }}</el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column label="操作" width="150" fixed="right">
-            <template #default="{ row }">
-              <el-button link type="primary" @click="openOfferingDialog(row)">编辑</el-button>
-              <el-button link type="danger" @click="removeOffering(row)">删除</el-button>
-            </template>
-          </el-table-column>
-          <template #empty>
-            <el-empty description="暂无开课" />
-          </template>
-        </el-table>
+      <el-pagination
+        class="pager"
+        layout="total, prev, pager, next"
+        :total="termPage.total"
+        :page-size="termPage.size"
+        :current-page="termPage.page"
+        @current-change="changeTermPage"
+      />
+    </template>
 
-        <el-pagination
-          class="pager"
-          :current-page="offeringPage.page"
-          :page-size="offeringPage.size"
-          :page-sizes="[10, 20, 50]"
-          :total="offeringPage.total"
-          layout="total, sizes, prev, pager, next"
-          @current-change="changeOfferingPage"
-          @size-change="changeOfferingSize"
-        />
-      </el-tab-pane>
-    </el-tabs>
+    <template v-else>
+      <div class="pg-toolbar">
+        <span class="toolbar-note">共 {{ offeringPage.total }} 次开课 · 容量与已选实时计算</span>
+        <button class="pg-btn pri sm push" type="button" @click="openOfferingDialog()">新增开课</button>
+      </div>
+
+      <div v-loading="offeringLoading" class="strips">
+        <div
+          v-for="row in offerings"
+          :key="row.id"
+          class="pg-strip offer-strip"
+          :class="offeringTone(row)"
+        >
+          <div>
+            <span class="code">{{ row.courseCode }} · {{ row.credits }} 学分</span>
+            <span class="name">{{ row.courseName }}</span>
+          </div>
+          <div class="sub">
+            {{ row.teacherName }}
+            <span class="sub-line">{{ row.termName }}</span>
+          </div>
+          <div>
+            <div class="pg-meter">
+              <i :class="{ hot: capacityPct(row) >= 85 }" :style="{ width: `${Math.min(100, capacityPct(row))}%` }"></i>
+            </div>
+            <div class="sub">{{ row.enrolled }} / {{ row.capacity }} 人 · {{ capacityPct(row) }}%</div>
+          </div>
+          <div>
+            <span class="pg-pill" :class="row.full ? 'danger' : 'ok'">{{ row.full ? '已满' : '可选' }}</span>
+          </div>
+          <div class="right">
+            <el-button link type="primary" @click="openOfferingDialog(row)">编辑</el-button>
+            <el-button link type="danger" @click="removeOffering(row)">删除</el-button>
+          </div>
+        </div>
+        <div v-if="!offeringLoading && offerings.length === 0" class="pg-empty">暂无开课</div>
+      </div>
+
+      <el-pagination
+        class="pager"
+        layout="total, prev, pager, next"
+        :total="offeringPage.total"
+        :page-size="offeringPage.size"
+        :current-page="offeringPage.page"
+        @current-change="changeOfferingPage"
+      />
+    </template>
 
     <el-dialog v-model="courseDialogVisible" :title="courseDialogTitle" width="420px">
       <el-form ref="courseFormRef" :model="courseForm" :rules="courseRules" label-width="90px">
@@ -588,22 +607,53 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.page-title {
-  margin: 0 0 16px;
-}
-
-.toolbar {
-  display: flex;
-  gap: 8px;
-  margin-bottom: 16px;
-}
-
 .search {
   width: 240px;
+}
+
+.strips {
+  min-height: 100px;
+}
+
+.course-strip {
+  grid-template-columns: minmax(0, 1.6fr) 120px 150px;
+}
+
+.term-strip .sub-label {
+  display: inline-block;
+  min-width: 34px;
+  color: #9aa5b5;
+}
+
+.sub-line {
+  display: block;
+  margin-top: 2px;
+}
+
+.offer-strip {
+  grid-template-columns: minmax(0, 1.4fr) minmax(130px, 0.8fr) 170px 92px 150px;
+}
+
+.toolbar-note {
+  font-size: 12px;
+  color: var(--pg-muted);
 }
 
 .pager {
   margin-top: 16px;
   justify-content: flex-end;
+}
+
+@media (max-width: 980px) {
+  .course-strip,
+  .term-strip,
+  .offer-strip {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+
+  .pg-strip .right {
+    text-align: left;
+  }
 }
 </style>

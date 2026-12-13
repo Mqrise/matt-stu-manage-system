@@ -10,6 +10,7 @@ const items = ref([])
 const loading = ref(false)
 
 const graded = computed(() => items.value.filter((item) => item.score != null))
+
 const average = computed(() => {
   if (graded.value.length === 0) {
     return null
@@ -17,6 +18,26 @@ const average = computed(() => {
   const total = graded.value.reduce((sum, item) => sum + item.score, 0)
   return (total / graded.value.length).toFixed(1)
 })
+
+const best = computed(() => {
+  if (graded.value.length === 0) {
+    return null
+  }
+  return Math.max(...graded.value.map((item) => item.score))
+})
+
+function scoreBand(score) {
+  if (score == null) {
+    return 'none'
+  }
+  if (score >= 90) {
+    return 'a'
+  }
+  if (score >= 80) {
+    return 'b'
+  }
+  return score >= 60 ? 'c' : 'd'
+}
 
 async function loadGrades() {
   loading.value = true
@@ -30,100 +51,171 @@ async function loadGrades() {
   }
 }
 
-function scoreTagType(score) {
-  if (score >= 90) {
-    return 'success'
-  }
-  return score >= 60 ? 'primary' : 'danger'
-}
-
 onMounted(loadGrades)
 </script>
 
 <template>
   <div>
-    <h2 class="page-title">我的成绩</h2>
-    <p class="welcome">欢迎，{{ auth.user?.name }}。以下是本人已选课程的成绩。</p>
-
-    <el-alert
-      v-if="!loading && items.length === 0"
-      type="info"
-      :closable="false"
-      show-icon
-      title="暂无成绩"
-      description="你还没有选课记录，或所选课程尚未出分。"
-      class="notice"
-    />
-
-    <template v-else>
-      <div class="stats">
-        <div class="stat">
-          <span class="stat-label">已选课程</span>
-          <span class="stat-value">{{ items.length }}</span>
-        </div>
-        <div class="stat">
-          <span class="stat-label">已出分</span>
-          <span class="stat-value">{{ graded.length }}</span>
-        </div>
-        <div class="stat">
-          <span class="stat-label">已出分平均分</span>
-          <span class="stat-value">{{ average === null ? '—' : average }}</span>
-        </div>
+    <div class="pg-head">
+      <div>
+        <h1>我的成绩</h1>
+        <p>{{ auth.user?.name }}，只展示本人成绩 · 待录入表示教师尚未提交</p>
       </div>
+      <div class="pg-actions">
+        <span class="pg-chip">共 {{ items.length }} 门课程</span>
+      </div>
+    </div>
 
-      <el-table v-loading="loading" :data="items" border>
-        <el-table-column label="课程" min-width="200">
-          <template #default="{ row }">{{ row.courseCode }} {{ row.courseName }}</template>
-        </el-table-column>
-        <el-table-column prop="credits" label="学分" width="90" />
-        <el-table-column prop="termName" label="学期" min-width="160" />
-        <el-table-column prop="teacherName" label="教师" width="120" />
-        <el-table-column label="成绩" width="120">
-          <template #default="{ row }">
-            <el-tag v-if="row.score == null" type="info">待录入</el-tag>
-            <el-tag v-else :type="scoreTagType(row.score)">{{ row.score }}</el-tag>
-          </template>
-        </el-table-column>
-        <template #empty>
-          <el-empty description="暂无成绩" />
-        </template>
-      </el-table>
-    </template>
+    <div v-loading="loading" class="grades">
+      <section v-if="!loading && items.length === 0" class="pg-panel">
+        <div class="pg-empty">暂无成绩 · 你还没有选课记录，或所选课程尚未出分</div>
+      </section>
+
+      <template v-else>
+        <section class="hero">
+          <div class="avg">
+            <span>已出分平均</span>
+            <b>{{ average ?? '—' }}</b>
+            <em>共 {{ graded.length }} 门已出分 · 最高 {{ best ?? '—' }}</em>
+          </div>
+          <div class="band">
+            <div v-for="item in items" :key="item.enrollmentId" class="band-row">
+              <div class="band-main">
+                <div class="band-head">
+                  <span>{{ item.courseName }}</span>
+                  <span>{{ item.termName }}</span>
+                </div>
+                <div class="pg-score-bar">
+                  <i
+                    :class="scoreBand(item.score)"
+                    :style="{ width: `${item.score == null ? 0 : item.score}%` }"
+                  ></i>
+                </div>
+              </div>
+              <div class="sc">
+                <span v-if="item.score == null" class="pg-pill warn">待录入</span>
+                <span v-else class="pg-score" :class="scoreBand(item.score)">{{ item.score }}</span>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="pg-panel">
+          <header>
+            <h2>成绩明细</h2>
+            <span>学分与授课教师来自开课记录</span>
+          </header>
+          <div class="pg-table-wrap">
+            <table class="pg-table">
+              <thead>
+                <tr>
+                  <th>课程</th>
+                  <th style="width: 190px">学期</th>
+                  <th style="width: 120px">教师</th>
+                  <th style="width: 80px">学分</th>
+                  <th style="width: 110px">成绩</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="item in items" :key="item.enrollmentId">
+                  <td>
+                    <span class="num">{{ item.courseCode }}</span>
+                    <b class="course">{{ item.courseName }}</b>
+                  </td>
+                  <td class="num">{{ item.termName }}</td>
+                  <td>{{ item.teacherName }}</td>
+                  <td class="num">{{ item.credits }}</td>
+                  <td>
+                    <span v-if="item.score == null" class="pg-pill warn">待录入</span>
+                    <span v-else class="pg-score" :class="scoreBand(item.score)">{{ item.score }}</span>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </template>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.page-title {
-  margin: 0 0 8px;
+.grades {
+  min-height: 200px;
 }
 
-.welcome {
-  color: var(--el-text-color-regular);
+.hero {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr);
+  gap: 26px;
+  background: #fff;
+  border: 1px solid var(--pg-line);
+  border-radius: 4px;
+  padding: 20px 24px;
+  margin-bottom: 16px;
 }
 
-.notice {
-  margin-top: 16px;
+.avg span {
+  display: block;
+  font-size: 11.5px;
+  color: var(--pg-muted);
 }
 
-.stats {
-  display: flex;
-  gap: 48px;
-  margin: 16px 0;
+.avg b {
+  display: block;
+  font: 700 54px/1.05 var(--pg-mono);
+  letter-spacing: -0.02em;
 }
 
-.stat {
+.avg em {
+  font-style: normal;
+  font-size: 11.5px;
+  color: var(--pg-muted);
+}
+
+.band {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 10px;
+  justify-content: center;
 }
 
-.stat-label {
-  color: var(--el-text-color-secondary);
-  font-size: 13px;
+.band-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 64px;
+  gap: 12px;
+  align-items: center;
+  font-size: 12px;
 }
 
-.stat-value {
-  font-size: 22px;
-  font-weight: 600;
+.band-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 5px;
+}
+
+.band-head span:first-child {
+  color: var(--pg-ink2);
+}
+
+.band-head span:last-child {
+  font: 10.5px var(--pg-mono);
+  color: var(--pg-muted);
+}
+
+.sc {
+  text-align: right;
+}
+
+.course {
+  margin-left: 8px;
+  font-weight: 500;
+}
+
+@media (max-width: 1120px) {
+  .hero {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

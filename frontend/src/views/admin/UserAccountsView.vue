@@ -16,6 +16,17 @@ const query = reactive({ page: 1, size: 10, keyword: '' })
 
 const isSelf = (row) => row.username === auth.user?.username
 
+function rolePill(role) {
+  if (role === 'ADMIN') {
+    return 'danger'
+  }
+  return role === 'TEACHER' ? 'info' : 'ok'
+}
+
+function initial(name) {
+  return name ? name.trim().charAt(0) : '·'
+}
+
 async function loadUsers() {
   loading.value = true
   try {
@@ -44,12 +55,6 @@ function resetSearch() {
 
 function handlePageChange(page) {
   query.page = page
-  loadUsers()
-}
-
-function handleSizeChange(size) {
-  query.size = size
-  query.page = 1
   loadUsers()
 }
 
@@ -248,63 +253,78 @@ onMounted(loadUsers)
 
 <template>
   <div>
-    <h2 class="page-title">用户账号</h2>
-
-    <div class="toolbar">
-      <el-input
-        v-model="query.keyword"
-        class="search"
-        clearable
-        placeholder="搜索用户名或姓名"
-        @keyup.enter="search"
-        @clear="resetSearch"
-      />
-      <el-button type="primary" @click="search">查询</el-button>
-      <el-button @click="resetSearch">重置</el-button>
-      <el-button type="primary" plain class="create" @click="openCreate">新增用户</el-button>
+    <div class="pg-head">
+      <div>
+        <h1>用户账号</h1>
+        <p>一个账号对应一个角色 · 停用账号无法登录 · 共 {{ total }} 个账号</p>
+      </div>
+      <div class="pg-actions">
+        <el-input
+          v-model="query.keyword"
+          class="search"
+          clearable
+          placeholder="搜索用户名或姓名"
+          @keyup.enter="search"
+          @clear="resetSearch"
+        />
+        <button class="pg-btn sm" type="button" @click="search">查询</button>
+        <button class="pg-btn sm" type="button" @click="resetSearch">重置</button>
+        <button class="pg-btn pri" type="button" @click="openCreate">新增用户</button>
+      </div>
     </div>
 
-    <el-table v-loading="loading" :data="records" border stripe>
-      <el-table-column prop="username" label="用户名" min-width="140" />
-      <el-table-column prop="name" label="姓名" min-width="120" />
-      <el-table-column label="角色" width="110">
-        <template #default="{ row }">
-          <el-tag :type="row.role === 'ADMIN' ? 'danger' : row.role === 'TEACHER' ? 'warning' : 'info'">
-            {{ ROLE_LABELS[row.role] || row.role }}
-          </el-tag>
+    <section class="pg-panel">
+      <el-table v-loading="loading" :data="records" class="table">
+        <el-table-column prop="username" label="用户名" min-width="140">
+          <template #default="{ row }">
+            <span class="mono">{{ row.username }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="姓名" min-width="150">
+          <template #default="{ row }">
+            <div class="who">
+              <span class="pg-avatar sm">{{ initial(row.name) }}</span>
+              {{ row.name }}
+            </div>
+          </template>
+        </el-table-column>
+        <el-table-column label="角色" width="110">
+          <template #default="{ row }">
+            <span class="pg-pill" :class="rolePill(row.role)">{{ ROLE_LABELS[row.role] || row.role }}</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="状态" width="120">
+          <template #default="{ row }">
+            <el-switch
+              :model-value="row.enabled"
+              :disabled="isSelf(row)"
+              inline-prompt
+              active-text="启用"
+              inactive-text="停用"
+              @change="toggleEnabled(row, $event)"
+            />
+          </template>
+        </el-table-column>
+        <el-table-column label="学生档案" width="110">
+          <template #default="{ row }">
+            <span v-if="row.role === 'STUDENT'" class="pg-pill" :class="row.boundStudent ? 'ok' : 'off'">
+              {{ row.boundStudent ? '已绑定' : '未绑定' }}
+            </span>
+            <span v-else class="mono">—</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="操作" width="230" fixed="right">
+          <template #default="{ row }">
+            <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
+            <el-button link type="primary" @click="openReset(row)">重置密码</el-button>
+            <el-button link type="danger" :disabled="isSelf(row)" @click="removeUser(row)">删除</el-button>
+          </template>
+        </el-table-column>
+        <template #empty>
+          <div class="pg-empty">暂无用户账号</div>
         </template>
-      </el-table-column>
-      <el-table-column label="状态" width="120">
-        <template #default="{ row }">
-          <el-switch
-            :model-value="row.enabled"
-            :disabled="isSelf(row)"
-            inline-prompt
-            active-text="启用"
-            inactive-text="停用"
-            @change="toggleEnabled(row, $event)"
-          />
-        </template>
-      </el-table-column>
-      <el-table-column label="学生档案" width="110">
-        <template #default="{ row }">
-          <el-tag v-if="row.role === 'STUDENT'" :type="row.boundStudent ? 'success' : 'info'">
-            {{ row.boundStudent ? '已绑定' : '未绑定' }}
-          </el-tag>
-          <span v-else>—</span>
-        </template>
-      </el-table-column>
-      <el-table-column label="操作" width="240" fixed="right">
-        <template #default="{ row }">
-          <el-button link type="primary" @click="openEdit(row)">编辑</el-button>
-          <el-button link type="primary" @click="openReset(row)">重置密码</el-button>
-          <el-button link type="danger" :disabled="isSelf(row)" @click="removeUser(row)">删除</el-button>
-        </template>
-      </el-table-column>
-      <template #empty>
-        <el-empty description="暂无用户账号" />
-      </template>
-    </el-table>
+      </el-table>
+    </section>
 
     <el-pagination
       class="pagination"
@@ -315,15 +335,10 @@ onMounted(loadUsers)
       :total="total"
       layout="total, sizes, prev, pager, next"
       @current-change="handlePageChange"
-      @size-change="handleSizeChange"
+      @size-change="(size) => { query.size = size; query.page = 1; loadUsers() }"
     />
 
-    <el-dialog
-      v-model="formVisible"
-      :title="formTitle"
-      width="460px"
-      @closed="resetForm"
-    >
+    <el-dialog v-model="formVisible" :title="formTitle" width="460px" @closed="resetForm">
       <el-form ref="formRef" :model="form" :rules="formRules" label-width="88px" @submit.prevent="submitForm">
         <el-form-item label="用户名" prop="username">
           <el-input
@@ -358,12 +373,7 @@ onMounted(loadUsers)
       </template>
     </el-dialog>
 
-    <el-dialog
-      v-model="resetVisible"
-      title="重置密码"
-      width="420px"
-      @closed="clearResetForm"
-    >
+    <el-dialog v-model="resetVisible" title="重置密码" width="420px" @closed="clearResetForm">
       <p v-if="resetTarget" class="reset-tip">
         正在为「{{ resetTarget.username }}（{{ resetTarget.name }}）」重置密码
       </p>
@@ -389,23 +399,26 @@ onMounted(loadUsers)
 </template>
 
 <style scoped>
-.page-title {
-  margin: 0 0 16px;
+.search {
+  width: 220px;
 }
 
-.toolbar {
+.mono {
+  font-family: var(--pg-mono);
+  font-size: 12px;
+  color: var(--pg-ink2);
+}
+
+.who {
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-bottom: 16px;
 }
 
-.search {
-  width: 260px;
-}
-
-.create {
-  margin-left: auto;
+.pg-avatar.sm {
+  width: 26px;
+  height: 26px;
+  font-size: 11px;
 }
 
 .pagination {
@@ -415,7 +428,7 @@ onMounted(loadUsers)
 
 .reset-tip {
   margin: 0 0 16px;
-  color: var(--el-text-color-regular);
+  color: var(--pg-ink2);
   font-size: 13px;
 }
 </style>

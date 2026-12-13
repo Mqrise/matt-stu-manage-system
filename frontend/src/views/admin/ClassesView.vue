@@ -6,6 +6,8 @@ import http from '../../api/http'
 
 const router = useRouter()
 
+const TONES = ['indigo', 'orange', 'green', 'violet', 'teal']
+
 const loading = ref(false)
 const classes = ref([])
 const total = ref(0)
@@ -25,6 +27,10 @@ const rules = {
   ],
   grade: [{ max: 20, message: '年级不能超过 20 个字符', trigger: 'blur' }],
   headTeacher: [{ max: 50, message: '班主任不能超过 50 个字符', trigger: 'blur' }]
+}
+
+function toneOf(index) {
+  return `tone-${TONES[index % TONES.length]}`
 }
 
 async function loadClasses() {
@@ -115,8 +121,8 @@ function viewStudents(row) {
   router.push({ path: '/admin/students', query: { classId: row.id } })
 }
 
-function handleSizeChange() {
-  page.value = 1
+function handlePageChange(current) {
+  page.value = current
   loadClasses()
 }
 
@@ -125,42 +131,44 @@ onMounted(loadClasses)
 
 <template>
   <div>
-    <div class="toolbar">
-      <h2 class="page-title">班级管理</h2>
-      <el-button type="primary" @click="openCreateDialog">新增班级</el-button>
+    <div class="pg-head">
+      <div>
+        <h1>班级管理</h1>
+        <p>共 {{ total }} 个班级 · 点击「名册」直接查看该班学生档案</p>
+      </div>
+      <div class="pg-actions">
+        <button class="pg-btn pri" type="button" @click="openCreateDialog">新增班级</button>
+      </div>
     </div>
 
-    <el-table v-loading="loading" :data="classes" border stripe>
-      <el-table-column prop="name" label="班级名称" min-width="200" />
-      <el-table-column prop="grade" label="年级" width="140" />
-      <el-table-column prop="headTeacher" label="班主任" width="140" />
-      <el-table-column prop="studentCount" label="学生数" width="120" />
-      <el-table-column label="操作" width="240">
-        <template #default="{ row }">
-          <el-button link type="primary" @click="viewStudents(row)">查看学生</el-button>
+    <div v-loading="loading" class="plates">
+      <article v-for="(row, index) in classes" :key="row.id" class="plate" :class="toneOf(index)">
+        <span class="grade-wm">{{ row.grade || '—' }}</span>
+        <h3>{{ row.name }}</h3>
+        <div class="meta">
+          <span>班主任 {{ row.headTeacher || '未指定' }}</span>
+          <span>学生 {{ row.studentCount ?? 0 }} 人</span>
+        </div>
+        <div class="foot">
+          <button class="pg-btn sm" type="button" @click="viewStudents(row)">名册</button>
           <el-button link type="primary" @click="openEditDialog(row)">编辑</el-button>
           <el-button link type="danger" @click="removeClass(row)">删除</el-button>
-        </template>
-      </el-table-column>
-    </el-table>
+        </div>
+      </article>
+      <div v-if="!loading && classes.length === 0" class="pg-empty">暂无班级</div>
+    </div>
 
     <el-pagination
-      v-model:current-page="page"
-      v-model:page-size="size"
-      class="pagination"
+      class="pager"
       background
-      layout="total, sizes, prev, pager, next"
-      :page-sizes="[10, 20, 50]"
+      layout="total, prev, pager, next"
       :total="total"
-      @current-change="loadClasses"
-      @size-change="handleSizeChange"
+      :page-size="size"
+      :current-page="page"
+      @current-change="handlePageChange"
     />
 
-    <el-dialog
-      v-model="dialogVisible"
-      :title="editingId ? '编辑班级' : '新增班级'"
-      width="420px"
-    >
+    <el-dialog v-model="dialogVisible" :title="editingId ? '编辑班级' : '新增班级'" width="420px">
       <el-form ref="formRef" :model="form" :rules="rules" label-width="90px" @submit.prevent>
         <el-form-item label="班级名称" prop="name">
           <el-input v-model="form.name" maxlength="50" placeholder="例如：软件 2401" />
@@ -181,18 +189,69 @@ onMounted(loadClasses)
 </template>
 
 <style scoped>
-.toolbar {
+.plates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  min-height: 140px;
+}
+
+.plate {
+  position: relative;
+  overflow: hidden;
+  background: #fff;
+  border: 1px solid var(--pg-line);
+  border-top: 4px solid var(--tone, var(--pg-indigo));
+  border-radius: 4px;
+  padding: 17px 20px 16px;
+}
+
+.grade-wm {
+  position: absolute;
+  right: 12px;
+  bottom: -10px;
+  font: 700 58px var(--pg-mono);
+  color: #f1f4fa;
+  pointer-events: none;
+  letter-spacing: -0.02em;
+}
+
+.plate h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  position: relative;
+  z-index: 1;
+}
+
+.meta {
+  display: flex;
+  gap: 14px;
+  margin-top: 5px;
+  font-size: 11.5px;
+  color: var(--pg-muted);
+  position: relative;
+  z-index: 1;
+  flex-wrap: wrap;
+}
+
+.foot {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  margin-bottom: 16px;
+  gap: 12px;
+  margin-top: 14px;
+  position: relative;
+  z-index: 1;
 }
 
-.page-title {
-  margin: 0;
-}
-
-.pagination {
+.pager {
   margin-top: 16px;
+  justify-content: flex-end;
+}
+
+@media (max-width: 820px) {
+  .plates {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

@@ -4,6 +4,8 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import http from '../api/http'
 import { useAuthStore } from '../stores/auth'
 
+const TONES = ['indigo', 'orange', 'green', 'violet', 'teal']
+
 const auth = useAuthStore()
 
 const loading = ref(false)
@@ -12,8 +14,26 @@ const enrolled = ref([])
 const available = ref([])
 const history = ref([])
 const actingOfferingId = ref(null)
+const pendingDropId = ref(null)
 
 const hasAny = computed(() => enrolled.value.length + available.value.length + history.value.length > 0)
+
+const enrolledCredits = computed(() =>
+  enrolled.value.reduce((sum, row) => sum + Number(row.offering.credits || 0), 0)
+)
+
+const termName = computed(
+  () => enrolled.value[0]?.offering.termName || available.value[0]?.offering.termName || ''
+)
+
+function toneFor(index) {
+  return `tone-${TONES[index % TONES.length]}`
+}
+
+function capacityPct(offering) {
+  const capacity = offering.capacity || 0
+  return capacity ? Math.round(((offering.enrolled || 0) / capacity) * 100) : 0
+}
 
 async function loadEnrollments() {
   loading.value = true
@@ -22,6 +42,7 @@ async function loadEnrollments() {
     enrolled.value = data.enrolled
     available.value = data.available
     history.value = data.history
+    pendingDropId.value = null
   } catch (error) {
     ElMessage.error(error.response?.data?.message || '加载选课信息失败')
   } finally {
@@ -53,17 +74,12 @@ async function enroll(row) {
   }
 }
 
+function askDrop(row) {
+  pendingDropId.value = row.offering.id
+}
+
 async function drop(row) {
   const offering = row.offering
-  try {
-    await ElMessageBox.confirm(
-      `确定退掉「${offering.courseCode} ${offering.courseName}」吗？`,
-      '退课确认',
-      { type: 'warning', confirmButtonText: '退课', cancelButtonText: '取消' }
-    )
-  } catch {
-    return
-  }
   actingOfferingId.value = offering.id
   try {
     await http.delete(`/enrollments/${row.enrollmentId}`)
@@ -71,6 +87,7 @@ async function drop(row) {
     await loadEnrollments()
   } catch (error) {
     ElMessage.error(error.response?.data?.message || '退课失败')
+    pendingDropId.value = null
   } finally {
     actingOfferingId.value = null
   }
@@ -85,150 +102,195 @@ onMounted(loadEnrollments)
 
 <template>
   <div>
-    <h2 class="page-title">我的选课</h2>
-    <p class="welcome">欢迎，{{ auth.user?.name }}。以下是本人的选课情况。</p>
+    <div class="pg-head">
+      <div>
+        <h1>我的选课</h1>
+        <p>{{ auth.user?.name }}，本学期开课可选可退 · 退课需二次确认</p>
+      </div>
+      <div class="pg-actions">
+        <span v-if="termName" class="pg-chip">{{ termName }}</span>
+      </div>
+    </div>
 
-    <el-alert
-      v-if="!loading && !hasAny"
-      type="info"
-      :closable="false"
-      show-icon
-      title="暂无可选开课"
-      description="当前没有正在进行的学期开课，或尚未为你安排可选课程。"
-      class="notice"
-    />
+    <section v-if="!loading && !hasAny" class="pg-panel">
+      <div class="pg-empty">
+        暂无可选开课 · 当前没有正在进行的学期开课，或尚未为你安排可选课程
+      </div>
+    </section>
 
-    <el-tabs v-else v-model="activeTab" v-loading="loading">
-      <el-tab-pane :label="`已选（${enrolled.length}）`" name="enrolled">
-        <el-table :data="enrolled" border>
-          <el-table-column label="课程" min-width="200">
-            <template #default="{ row }">
-              {{ row.offering.courseCode }} {{ row.offering.courseName }}
-            </template>
-          </el-table-column>
-          <el-table-column label="学分" width="90">
-            <template #default="{ row }">{{ row.offering.credits }}</template>
-          </el-table-column>
-          <el-table-column label="学期" min-width="160">
-            <template #default="{ row }">{{ row.offering.termName }}</template>
-          </el-table-column>
-          <el-table-column label="教师" width="120">
-            <template #default="{ row }">{{ row.offering.teacherName }}</template>
-          </el-table-column>
-          <el-table-column label="已选/容量" width="120">
-            <template #default="{ row }">
-              {{ row.offering.enrolled }} / {{ row.offering.capacity }}
-            </template>
-          </el-table-column>
-          <el-table-column label="选课时间" width="170">
-            <template #default="{ row }">{{ formatTime(row.enrolledAt) }}</template>
-          </el-table-column>
-          <el-table-column label="操作" width="100" fixed="right">
-            <template #default="{ row }">
-              <el-button
-                link
-                type="danger"
-                :loading="actingOfferingId === row.offering.id"
-                @click="drop(row)"
-              >
-                退课
-              </el-button>
-            </template>
-          </el-table-column>
-          <template #empty>
-            <el-empty description="还没有已选课程" />
-          </template>
-        </el-table>
-      </el-tab-pane>
+    <div v-else v-loading="loading" class="content">
+      <div class="pg-reads">
+        <div class="pg-read">
+          <span>已选课程</span>
+          <b>{{ enrolled.length }}</b>
+          <em>{{ enrolledCredits }} 学分</em>
+        </div>
+        <div class="pg-read">
+          <span>可选开课</span>
+          <b>{{ available.length }}</b>
+          <em>剩余容量实时更新</em>
+        </div>
+        <div class="pg-read">
+          <span>历史选课</span>
+          <b>{{ history.length }}</b>
+          <em>已结课</em>
+        </div>
+      </div>
 
-      <el-tab-pane :label="`可选（${available.length}）`" name="available">
-        <el-table :data="available" border>
-          <el-table-column label="课程" min-width="200">
-            <template #default="{ row }">
-              {{ row.offering.courseCode }} {{ row.offering.courseName }}
-            </template>
-          </el-table-column>
-          <el-table-column label="学分" width="90">
-            <template #default="{ row }">{{ row.offering.credits }}</template>
-          </el-table-column>
-          <el-table-column label="学期" min-width="160">
-            <template #default="{ row }">{{ row.offering.termName }}</template>
-          </el-table-column>
-          <el-table-column label="教师" width="120">
-            <template #default="{ row }">{{ row.offering.teacherName }}</template>
-          </el-table-column>
-          <el-table-column label="已选/容量" width="120">
-            <template #default="{ row }">
-              {{ row.offering.enrolled }} / {{ row.offering.capacity }}
-            </template>
-          </el-table-column>
-          <el-table-column label="状态" width="100">
-            <template #default="{ row }">
-              <el-tag :type="row.offering.full ? 'danger' : 'success'">
-                {{ row.offering.full ? '已满' : '可选' }}
-              </el-tag>
-            </template>
-          </el-table-column>
-          <el-table-column label="操作" width="100" fixed="right">
-            <template #default="{ row }">
-              <el-button
-                link
-                type="primary"
-                :disabled="row.offering.full"
-                :loading="actingOfferingId === row.offering.id"
-                @click="enroll(row)"
-              >
-                选课
-              </el-button>
-            </template>
-          </el-table-column>
-          <template #empty>
-            <el-empty description="暂无可选开课" />
-          </template>
-        </el-table>
-      </el-tab-pane>
+      <section class="pg-group">
+        <div class="pg-group-head">
+          <h2>本学期已选</h2>
+          <span>{{ enrolled.length }} 门 · {{ enrolledCredits }} 学分</span>
+        </div>
+        <div
+          v-for="(row, index) in enrolled"
+          :key="row.enrollmentId"
+          class="pg-strip"
+          :class="toneFor(index)"
+        >
+          <div>
+            <span class="code">{{ row.offering.courseCode }}</span>
+            <span class="name">{{ row.offering.courseName }}</span>
+          </div>
+          <div class="sub">
+            {{ row.offering.teacherName }}
+            <span class="sub-line">{{ row.offering.credits }} 学分</span>
+          </div>
+          <div>
+            <div class="pg-meter">
+              <i
+                :class="{ hot: capacityPct(row.offering) >= 85 }"
+                :style="{ width: `${Math.min(100, capacityPct(row.offering))}%` }"
+              ></i>
+            </div>
+            <div class="sub">{{ row.offering.enrolled }} / {{ row.offering.capacity }} 人</div>
+          </div>
+          <div class="right">
+            <button
+              v-if="pendingDropId === row.offering.id"
+              class="pg-btn danger sm"
+              type="button"
+              :disabled="actingOfferingId === row.offering.id"
+              @click="drop(row)"
+            >
+              确认退课
+            </button>
+            <button
+              v-else
+              class="pg-btn sm"
+              type="button"
+              @click="askDrop(row)"
+            >
+              退课
+            </button>
+          </div>
+        </div>
+        <div v-if="enrolled.length === 0" class="pg-empty">本学期还没有选课</div>
+      </section>
 
-      <el-tab-pane :label="`历史（${history.length}）`" name="history">
-        <el-table :data="history" border>
-          <el-table-column label="课程" min-width="200">
-            <template #default="{ row }">
-              {{ row.offering.courseCode }} {{ row.offering.courseName }}
-            </template>
-          </el-table-column>
-          <el-table-column label="学分" width="90">
-            <template #default="{ row }">{{ row.offering.credits }}</template>
-          </el-table-column>
-          <el-table-column label="学期" min-width="160">
-            <template #default="{ row }">{{ row.offering.termName }}</template>
-          </el-table-column>
-          <el-table-column label="教师" width="120">
-            <template #default="{ row }">{{ row.offering.teacherName }}</template>
-          </el-table-column>
-          <el-table-column label="容量" width="90">
-            <template #default="{ row }">{{ row.offering.capacity }}</template>
-          </el-table-column>
-          <el-table-column label="选课时间" width="170">
-            <template #default="{ row }">{{ formatTime(row.enrolledAt) }}</template>
-          </el-table-column>
-          <template #empty>
-            <el-empty description="暂无历史选课" />
-          </template>
-        </el-table>
-      </el-tab-pane>
-    </el-tabs>
+      <section class="pg-group">
+        <div class="pg-group-head">
+          <h2>可选开课</h2>
+          <span>剩余容量实时更新</span>
+        </div>
+        <div
+          v-for="(row, index) in available"
+          :key="row.offering.id"
+          class="pg-strip"
+          :class="toneFor(index)"
+        >
+          <div>
+            <span class="code">{{ row.offering.courseCode }}</span>
+            <span class="name">{{ row.offering.courseName }}</span>
+          </div>
+          <div class="sub">
+            {{ row.offering.teacherName }}
+            <span class="sub-line">{{ row.offering.credits }} 学分</span>
+          </div>
+          <div>
+            <div class="pg-meter">
+              <i
+                :class="{ hot: capacityPct(row.offering) >= 85 }"
+                :style="{ width: `${Math.min(100, capacityPct(row.offering))}%` }"
+              ></i>
+            </div>
+            <div class="sub">{{ row.offering.enrolled }} / {{ row.offering.capacity }} 人</div>
+          </div>
+          <div class="right">
+            <span v-if="row.offering.full" class="pg-pill danger">已满</span>
+            <button
+              v-else
+              class="pg-btn pri sm"
+              type="button"
+              :disabled="actingOfferingId === row.offering.id"
+              @click="enroll(row)"
+            >
+              选课
+            </button>
+          </div>
+        </div>
+        <div v-if="available.length === 0" class="pg-empty">暂无可选开课</div>
+      </section>
+
+      <section class="pg-group">
+        <div class="pg-group-head">
+          <h2>历史选课</h2>
+          <span>已结课</span>
+        </div>
+        <div class="pg-panel">
+          <div class="pg-table-wrap">
+            <table class="pg-table">
+              <thead>
+                <tr>
+                  <th>课程</th>
+                  <th style="width: 190px">学期</th>
+                  <th style="width: 120px">教师</th>
+                  <th style="width: 80px">学分</th>
+                  <th style="width: 170px">选课时间</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr v-for="row in history" :key="row.enrollmentId">
+                  <td><b class="course">{{ row.offering.courseName }}</b></td>
+                  <td class="num">{{ row.offering.termName }}</td>
+                  <td>{{ row.offering.teacherName }}</td>
+                  <td class="num">{{ row.offering.credits }}</td>
+                  <td class="num">{{ formatTime(row.enrolledAt) }}</td>
+                </tr>
+                <tr v-if="history.length === 0">
+                  <td colspan="5"><div class="pg-empty">暂无历史选课</div></td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+    </div>
   </div>
 </template>
 
 <style scoped>
-.page-title {
-  margin: 0 0 8px;
+.content {
+  min-height: 200px;
 }
 
-.welcome {
-  color: var(--el-text-color-regular);
+.sub-line {
+  display: block;
+  margin-top: 2px;
 }
 
-.notice {
-  margin-top: 16px;
+.course {
+  font-weight: 500;
+}
+
+@media (max-width: 980px) {
+  .pg-strip {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+
+  .pg-strip .right {
+    text-align: left;
+  }
 }
 </style>
