@@ -395,7 +395,7 @@ onMounted(() => {
       </template>
     </el-dialog>
 
-    <el-drawer v-model="drawerVisible" title="学生详情" size="420px">
+    <el-drawer v-model="drawerVisible" title="学生详情" size="560px">
       <div v-loading="detailLoading">
         <el-descriptions v-if="detail" :column="1" border>
           <el-descriptions-item label="学号">{{ detail.studentNo }}</el-descriptions-item>
@@ -406,6 +406,20 @@ onMounted(() => {
           <el-descriptions-item label="手机号">{{ detail.phone || '未填写' }}</el-descriptions-item>
           <el-descriptions-item label="入学日期">{{ detail.enrollmentDate || '未填写' }}</el-descriptions-item>
         </el-descriptions>
+
+        <h4 class="detail-section-title">选课与成绩</h4>
+        <el-table v-if="detail?.enrollments?.length" :data="detail.enrollments" border size="small">
+          <el-table-column prop="courseCode" label="课程编号" width="100" />
+          <el-table-column prop="courseName" label="课程名称" min-width="120" />
+          <el-table-column prop="termName" label="学期" min-width="140" />
+          <el-table-column label="成绩" width="90">
+            <template #default="{ row }">
+              <el-tag v-if="row.score !== null" type="success">{{ row.score }}</el-tag>
+              <el-tag v-else type="info">待录入</el-tag>
+            </template>
+          </el-table-column>
+        </el-table>
+        <el-empty v-else-if="!detailLoading" description="暂无选课记录" :image-size="60" />
       </div>
     </el-drawer>
   </div>
@@ -433,5 +447,9 @@ onMounted(() => {
 
 .pagination {
   margin-top: 16px;
+}
+
+.detail-section-title {
+  margin: 20px 0 12px;
 }
 </style>

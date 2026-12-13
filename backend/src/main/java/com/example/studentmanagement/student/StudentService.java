@@ -3,6 +3,7 @@ package com.example.studentmanagement.student;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.example.studentmanagement.auth.AuthenticatedUser;
 import com.example.studentmanagement.auth.Role;
@@ -11,9 +12,11 @@ import com.example.studentmanagement.auth.UserAccountMapper;
 import com.example.studentmanagement.classroom.Classroom;
 import com.example.studentmanagement.classroom.ClassroomMapper;
 import com.example.studentmanagement.common.api.PageResponse;
+import com.example.studentmanagement.common.api.SortWhitelist;
 import com.example.studentmanagement.common.exception.ConflictException;
 import com.example.studentmanagement.common.exception.ForbiddenException;
 import com.example.studentmanagement.common.exception.ResourceNotFoundException;
+import com.example.studentmanagement.enrollment.EnrollmentService;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -31,11 +34,22 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class StudentService {
 
+    /** 学生列表允许的排序字段。 */
+    private static final Map<String, SFunction<Student, ?>> SORTS = Map.of(
+            "id", Student::getId,
+            "studentNo", Student::getStudentNo,
+            "name", Student::getName,
+            "status", Student::getStatus,
+            "enrollmentDate", Student::getEnrollmentDate,
+            "createdAt", Student::getCreatedAt);
+
     private final StudentMapper studentMapper;
 
     private final ClassroomMapper classroomMapper;
 
     private final UserAccountMapper userAccountMapper;
+
+    private final EnrollmentService enrollmentService;
 
     public PageResponse<StudentResponse> list(StudentQuery query) {
         LambdaQueryWrapper<Student> wrapper = Wrappers.<Student>lambdaQuery();
@@ -48,19 +62,21 @@ public class StudentService {
         }
         wrapper.eq(query.getClassId() != null, Student::getClassId, query.getClassId());
         wrapper.eq(query.getStatus() != null, Student::getStatus, query.getStatus());
-        wrapper.orderByAsc(Student::getId);
+        SortWhitelist.apply(wrapper, query, SORTS, Student::getId);
 
         IPage<Student> page = studentMapper.selectPage(new Page<>(query.getPage(), query.getSize()), wrapper);
         Map<Long, String> classNames = classNames(page.getRecords());
         return PageResponse.from(page.convert(student -> toResponse(student, classNames)));
     }
 
-    public StudentResponse get(Long id, AuthenticatedUser currentUser) {
+    public StudentDetailResponse get(Long id, AuthenticatedUser currentUser) {
         Student student = find(id);
         if (!canRead(student, currentUser)) {
             throw new ForbiddenException("没有访问该资源的权限");
         }
-        return toResponse(student, classNames(List.of(student)));
+        return StudentDetailResponse.of(
+                toResponse(student, classNames(List.of(student))),
+                enrollmentService.summariesOf(id));
     }
 
     public StudentResponse create(StudentRequest request) {

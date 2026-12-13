@@ -48,11 +48,10 @@ public class EnrollmentService {
     public EnrollmentResponse enroll(Long offeringId, AuthenticatedUser currentUser) {
         Student student = requireStudent(currentUser);
         Offering offering = findOffering(offeringId);
+        ensureTermOpen(offering);
 
-        Long duplicated = enrollmentMapper.selectCount(Wrappers.<Enrollment>lambdaQuery()
-                .eq(Enrollment::getStudentId, student.getId())
-                .eq(Enrollment::getOfferingId, offeringId));
-        if (duplicated != null && duplicated > 0) {
+        Enrollment existing = enrollmentMapper.selectIncludingDeleted(student.getId(), offeringId);
+        if (existing != null && !Objects.equals(existing.getDeleted(), 1)) {
             throw new ConflictException("已选过该开课，不能重复选课");
         }
 
@@ -60,6 +59,12 @@ public class EnrollmentService {
                 .eq(Enrollment::getOfferingId, offeringId));
         if (enrolled != null && enrolled >= offering.getCapacity()) {
             throw new ConflictException("该开课已满，无法选课");
+        }
+
+        if (existing != null) {
+            // 退课后复选：唯一键覆盖软删除行，只能恢复原记录
+            enrollmentMapper.restoreIncludingDeleted(existing.getId());
+            return toResponse(enrollmentMapper.selectById(existing.getId()), student);
         }
 
         Enrollment enrollment = new Enrollment();
@@ -106,6 +111,37 @@ public class EnrollmentService {
         return enrollments.stream()
                 .filter(enrollment -> students.containsKey(enrollment.getStudentId()))
                 .map(enrollment -> toResponse(enrollment, students.get(enrollment.getStudentId())))
+                .collect(Collectors.toList());
+    }
+
+    /**
+     * 学生详情用：按学生汇总选课与成绩，成绩为 null 表示待录入。
+     */
+    public List<EnrollmentSummary> summariesOf(Long studentId) {
+        List<Enrollment> enrollments = enrollmentMapper.selectList(Wrappers.<Enrollment>lambdaQuery()
+                .eq(Enrollment::getStudentId, studentId)
+                .orderByAsc(Enrollment::getId));
+        if (enrollments.isEmpty()) {
+            return List.of();
+        }
+        Set<Long> offeringIds = enrollments.stream()
+                .map(Enrollment::getOfferingId)
+                .collect(Collectors.toSet());
+        Map<Long, OfferingResponse> described = offeringService.describe(
+                        offeringMapper.selectBatchIds(offeringIds))
+                .stream()
+                .collect(Collectors.toMap(OfferingResponse::id, Function.identity()));
+        return enrollments.stream()
+                .filter(enrollment -> described.containsKey(enrollment.getOfferingId()))
+                .map(enrollment -> {
+                    OfferingResponse offering = described.get(enrollment.getOfferingId());
+                    return new EnrollmentSummary(
+                            offering.id(),
+                            offering.courseCode(),
+                            offering.courseName(),
+                            offering.termName(),
+                            enrollment.getScore());
+                })
                 .collect(Collectors.toList());
     }
 
@@ -195,6 +231,16 @@ public class EnrollmentService {
             throw new ResourceNotFoundException("开课不存在");
         }
         return offering;
+    }
+
+    /**
+     * 选课只允许学期未结束的开课：学期结束日期早于今天时返回 409。
+     */
+    private void ensureTermOpen(Offering offering) {
+        Term term = termMapper.selectById(offering.getTermId());
+        if (term != null && term.getEndDate().isBefore(LocalDate.now())) {
+            throw new ConflictException("该开课所属学期已结束，无法选课");
+        }
     }
 
     /**

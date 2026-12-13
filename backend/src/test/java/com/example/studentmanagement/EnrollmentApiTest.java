@@ -133,6 +133,41 @@ class EnrollmentApiTest {
     }
 
     @Test
+    void 退课后可以再次选同一开课并恢复原记录() throws Exception {
+        long offeringId = createOffering("T7-CS112", "复选课程", 5, currentTermId("T7 复选学期"));
+        long firstEnrollmentId = enroll(offeringId, studentToken, studentId, "T7-S001");
+
+        mockMvc.perform(authed(delete("/api/enrollments/" + firstEnrollmentId), studentToken))
+                .andExpect(status().isOk());
+
+        long secondEnrollmentId = enroll(offeringId, studentToken, studentId, "T7-S001");
+        org.assertj.core.api.Assertions.assertThat(secondEnrollmentId).isEqualTo(firstEnrollmentId);
+
+        mockMvc.perform(authed(get("/api/offerings/" + offeringId + "/enrollments"), adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andExpect(jsonPath("$[0].studentNo").value("T7-S001"));
+
+        mockMvc.perform(authed(get("/api/offerings/" + offeringId), adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.enrolled").value(1));
+    }
+
+    @Test
+    void 已结束学期的开课不能选课() throws Exception {
+        long pastTermId = createTerm("T7 结束学期", LocalDate.now().minusDays(200), LocalDate.now().minusDays(150));
+        long offeringId = createOffering("T7-CS113", "过期课程", 5, pastTermId);
+
+        mockMvc.perform(authed(post("/api/offerings/" + offeringId + "/enrollments"), studentToken))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("CONFLICT"));
+
+        mockMvc.perform(authed(get("/api/offerings/" + offeringId + "/enrollments"), adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(0)));
+    }
+
+    @Test
     void 管理员与教师不能为自己选课() throws Exception {
         long offeringId = createOffering("T7-CS104", "编译原理", 5, currentTermId("T7 越权学期"));
 
@@ -266,7 +301,9 @@ class EnrollmentApiTest {
         long historyOfferingId = createOffering("T7-M3", "历史课程", 30, pastTermId);
 
         long enrollmentId = enroll(enrolledOfferingId, studentToken, studentId, "T7-S001");
-        enroll(historyOfferingId, studentToken, studentId, "T7-S001");
+        // 已结束学期不能再选课，历史选课记录直接落库构造
+        jdbcTemplate.update("insert into enrollment (student_id, offering_id) values (?, ?)",
+                studentId, historyOfferingId);
         enroll(availableOfferingId, otherStudentToken, otherStudentId, "T7-S002");
 
         String body = mockMvc.perform(authed(get("/api/me/enrollments"), studentToken))

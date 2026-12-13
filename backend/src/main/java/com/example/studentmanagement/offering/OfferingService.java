@@ -3,12 +3,14 @@ package com.example.studentmanagement.offering;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.example.studentmanagement.auth.AuthenticatedUser;
 import com.example.studentmanagement.auth.Role;
 import com.example.studentmanagement.auth.UserAccount;
 import com.example.studentmanagement.auth.UserAccountMapper;
 import com.example.studentmanagement.common.api.PageResponse;
+import com.example.studentmanagement.common.api.SortWhitelist;
 import com.example.studentmanagement.common.exception.ConflictException;
 import com.example.studentmanagement.common.exception.ForbiddenException;
 import com.example.studentmanagement.common.exception.ResourceNotFoundException;
@@ -36,6 +38,11 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class OfferingService {
 
+    /** 开课列表允许的排序字段（课程名、学期名等联表字段不参与排序）。 */
+    private static final Map<String, SFunction<Offering, ?>> SORTS = Map.of(
+            "id", Offering::getId,
+            "capacity", Offering::getCapacity);
+
     private final OfferingMapper offeringMapper;
 
     private final CourseMapper courseMapper;
@@ -51,8 +58,8 @@ public class OfferingService {
         LambdaQueryWrapper<Offering> wrapper = Wrappers.<Offering>lambdaQuery()
                 .eq(query.getCourseId() != null, Offering::getCourseId, query.getCourseId())
                 .eq(query.getTermId() != null, Offering::getTermId, query.getTermId())
-                .eq(teacherId != null, Offering::getTeacherId, teacherId)
-                .orderByAsc(Offering::getId);
+                .eq(teacherId != null, Offering::getTeacherId, teacherId);
+        SortWhitelist.apply(wrapper, query, SORTS, Offering::getId);
         IPage<Offering> page = offeringMapper.selectPage(
                 new Page<>(query.getPage(), query.getSize()), wrapper);
         return new PageResponse<>(

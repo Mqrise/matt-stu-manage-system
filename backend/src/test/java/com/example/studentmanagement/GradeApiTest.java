@@ -283,6 +283,55 @@ class GradeApiTest {
         }
     }
 
+    @Test
+    void 批量提交含未选课学生时整批不落库() throws Exception {
+        long offeringId = createOffering("T8-CS111", "编译技术", 5);
+        enroll(offeringId, studentToken, studentId, "T8-S001");
+
+        submitGrades(offeringId, teacherToken,
+                "[" + grade(studentId, "60") + "," + grade(otherStudentId, "70") + "]")
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"));
+
+        String roster = mockMvc.perform(authed(get("/api/offerings/" + offeringId + "/grades"), teacherToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$", hasSize(1)))
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        assertThat(scoreOf(roster, studentId)).isNull();
+    }
+
+    @Test
+    void 学生详情回填选课与成绩且待录入为null() throws Exception {
+        long gradedOfferingId = createOffering("T8-CS112", "数据结构", 5);
+        long pendingOfferingId = createOffering("T8-CS113", "操作系统", 5);
+        enroll(gradedOfferingId, studentToken, studentId, "T8-S001");
+        enroll(pendingOfferingId, studentToken, studentId, "T8-S001");
+        submitGrades(gradedOfferingId, teacherToken, "[" + grade(studentId, "81") + "]")
+                .andExpect(status().isOk());
+
+        String detail = mockMvc.perform(authed(get("/api/students/" + studentId), adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.enrollments", hasSize(2)))
+                .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+        Map<String, Object> graded = enrollmentOfOffering(detail, gradedOfferingId);
+        assertThat(graded.get("courseCode")).isEqualTo("T8-CS112");
+        assertThat(graded.get("courseName")).isEqualTo("数据结构");
+        assertThat(graded.get("termName")).isEqualTo("T8 成绩学期");
+        assertThat(graded.get("score")).isEqualTo(81);
+        Map<String, Object> pending = enrollmentOfOffering(detail, pendingOfferingId);
+        assertThat(pending).containsKey("score");
+        assertThat(pending.get("score")).isNull();
+
+        mockMvc.perform(authed(get("/api/students/" + studentId), studentToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.enrollments", hasSize(2)))
+                .andExpect(jsonPath("$.studentNo").value("T8-S001"));
+
+        mockMvc.perform(authed(get("/api/students/" + studentId), otherStudentToken))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+    }
+
     private ResultActions submitGrades(long offeringId, String token, String grades) throws Exception {
         return mockMvc.perform(authed(put("/api/offerings/" + offeringId + "/grades"), token)
                 .contentType(MediaType.APPLICATION_JSON)
@@ -316,6 +365,15 @@ class GradeApiTest {
                 .filter(item -> offeringId == ((Number) item.get("offeringId")).longValue())
                 .findFirst()
                 .orElseThrow(() -> new AssertionError("响应中缺少开课 " + offeringId));
+    }
+
+    @SuppressWarnings("unchecked")
+    private Map<String, Object> enrollmentOfOffering(String body, long offeringId) {
+        List<Map<String, Object>> items = JsonPath.read(body, "$.enrollments");
+        return items.stream()
+                .filter(item -> offeringId == ((Number) item.get("offeringId")).longValue())
+                .findFirst()
+                .orElseThrow(() -> new AssertionError("详情中缺少开课 " + offeringId + " 的选课记录"));
     }
 
     private long enroll(long offeringId, String token, long expectedStudentId, String expectedStudentNo)

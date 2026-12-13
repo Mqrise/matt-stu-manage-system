@@ -26,4 +26,6 @@ public class Enrollment {
     private Integer deleted;
 
     private LocalDateTime createdAt;
+
+    private LocalDateTime updatedAt;
 }
