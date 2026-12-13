@@ -3,12 +3,14 @@ package com.example.studentmanagement.user;
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
 import com.baomidou.mybatisplus.core.metadata.IPage;
 import com.baomidou.mybatisplus.core.toolkit.Wrappers;
+import com.baomidou.mybatisplus.core.toolkit.support.SFunction;
 import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.example.studentmanagement.auth.AuthenticatedUser;
 import com.example.studentmanagement.auth.Role;
 import com.example.studentmanagement.auth.UserAccount;
 import com.example.studentmanagement.auth.UserAccountMapper;
 import com.example.studentmanagement.common.api.PageResponse;
+import com.example.studentmanagement.common.api.SortWhitelist;
 import com.example.studentmanagement.common.exception.ConflictException;
 import com.example.studentmanagement.common.exception.ResourceNotFoundException;
 import lombok.RequiredArgsConstructor;
@@ -16,12 +18,22 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
+import java.util.Map;
+
 /**
  * 用户账号维护：管理员的增删改查与密码重置，以及账号本人修改密码。
  */
 @Service
 @RequiredArgsConstructor
 public class UserService {
+
+    /** 用户列表允许的排序字段。 */
+    private static final Map<String, SFunction<UserAccount, ?>> SORTS = Map.of(
+            "id", UserAccount::getId,
+            "username", UserAccount::getUsername,
+            "displayName", UserAccount::getDisplayName,
+            "role", UserAccount::getRole,
+            "enabled", UserAccount::getEnabled);
 
     private final UserAccountMapper userAccountMapper;
 
@@ -34,8 +46,8 @@ public class UserService {
                         .like(UserAccount::getUsername, keyword)
                         .or()
                         .like(UserAccount::getDisplayName, keyword))
-                .eq(query.getRole() != null, UserAccount::getRole, query.getRole())
-                .orderByAsc(UserAccount::getId);
+                .eq(query.getRole() != null, UserAccount::getRole, query.getRole());
+        SortWhitelist.apply(wrapper, query, SORTS, UserAccount::getId);
         IPage<UserAccount> page = userAccountMapper.selectPage(
                 new Page<>(query.getPage(), query.getSize()), wrapper);
         return PageResponse.from(page.convert(UserService::toResponse));
