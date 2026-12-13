@@ -15,6 +15,7 @@ import com.example.studentmanagement.common.api.PageResponse;
 import com.example.studentmanagement.common.api.SortWhitelist;
 import com.example.studentmanagement.common.exception.ConflictException;
 import com.example.studentmanagement.common.exception.ForbiddenException;
+import com.example.studentmanagement.common.exception.InvalidParameterException;
 import com.example.studentmanagement.common.exception.ResourceNotFoundException;
 import com.example.studentmanagement.enrollment.EnrollmentService;
 import lombok.RequiredArgsConstructor;
@@ -66,7 +67,8 @@ public class StudentService {
 
         IPage<Student> page = studentMapper.selectPage(new Page<>(query.getPage(), query.getSize()), wrapper);
         Map<Long, String> classNames = classNames(page.getRecords());
-        return PageResponse.from(page.convert(student -> toResponse(student, classNames)));
+        Map<Long, String> accountUsernames = accountUsernames(page.getRecords());
+        return PageResponse.from(page.convert(student -> toResponse(student, classNames, accountUsernames)));
     }
 
     public StudentDetailResponse get(Long id, AuthenticatedUser currentUser) {
@@ -75,26 +77,28 @@ public class StudentService {
             throw new ForbiddenException("没有访问该资源的权限");
         }
         return StudentDetailResponse.of(
-                toResponse(student, classNames(List.of(student))),
+                toResponse(student, classNames(List.of(student)), accountUsernames(List.of(student))),
                 enrollmentService.summariesOf(id));
     }
 
     public StudentResponse create(StudentRequest request) {
         ensureClassExists(request.getClassId());
         ensureStudentNoAvailable(request.getStudentNo().trim(), null);
+        ensureAccountBindable(request.getUserAccountId(), null);
         Student student = new Student();
         apply(student, request);
         studentMapper.insert(student);
-        return toResponse(student, classNames(List.of(student)));
+        return toResponse(student, classNames(List.of(student)), accountUsernames(List.of(student)));
     }
 
     public StudentResponse update(Long id, StudentRequest request) {
         Student student = find(id);
         ensureClassExists(request.getClassId());
         ensureStudentNoAvailable(request.getStudentNo().trim(), id);
+        ensureAccountBindable(request.getUserAccountId(), id);
         apply(student, request);
         studentMapper.updateById(student);
-        return toResponse(student, classNames(List.of(student)));
+        return toResponse(student, classNames(List.of(student)), accountUsernames(List.of(student)));
     }
 
     /**
@@ -153,6 +157,30 @@ public class StudentService {
         }
     }
 
+    /**
+     * 校验关联登录账号：账号必须存在且未软删除（404）、角色为学生（400）、
+     * 且没有被其它未删除的学生档案绑定（409）。传 null 表示不绑定或解绑。
+     */
+    private void ensureAccountBindable(Long userAccountId, Long excludeStudentId) {
+        if (userAccountId == null) {
+            return;
+        }
+        UserAccount account = userAccountMapper.selectById(userAccountId);
+        if (account == null) {
+            throw new ResourceNotFoundException("登录账号不存在");
+        }
+        if (account.getRole() != Role.STUDENT) {
+            throw new InvalidParameterException("该账号不是学生账号",
+                    Map.of("userAccountId", "只能关联角色为学生（STUDENT）的账号"));
+        }
+        Long bound = studentMapper.selectCount(Wrappers.<Student>lambdaQuery()
+                .eq(Student::getUserAccountId, userAccountId)
+                .ne(excludeStudentId != null, Student::getId, excludeStudentId));
+        if (bound != null && bound > 0) {
+            throw new ConflictException("该登录账号已绑定其他学生档案");
+        }
+    }
+
     private Map<Long, String> classNames(List<Student> students) {
         Set<Long> classIds = students.stream()
                 .map(Student::getClassId)
@@ -165,7 +193,23 @@ public class StudentService {
                 .collect(Collectors.toMap(Classroom::getId, Classroom::getName));
     }
 
-    private StudentResponse toResponse(Student student, Map<Long, String> classNames) {
+    /**
+     * 批量补齐关联账号的用户名，避免逐行查询；账号已软删除时查不到，响应里留空。
+     */
+    private Map<Long, String> accountUsernames(List<Student> students) {
+        Set<Long> accountIds = students.stream()
+                .map(Student::getUserAccountId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        if (accountIds.isEmpty()) {
+            return Map.of();
+        }
+        return userAccountMapper.selectBatchIds(accountIds).stream()
+                .collect(Collectors.toMap(UserAccount::getId, UserAccount::getUsername));
+    }
+
+    private StudentResponse toResponse(Student student, Map<Long, String> classNames,
+            Map<Long, String> accountUsernames) {
         return new StudentResponse(
                 student.getId(),
                 student.getStudentNo(),
@@ -176,6 +220,7 @@ public class StudentService {
                 student.getStatus(),
                 student.getPhone(),
                 student.getEnrollmentDate(),
-                student.getUserAccountId());
+                student.getUserAccountId(),
+                student.getUserAccountId() == null ? null : accountUsernames.get(student.getUserAccountId()));
     }
 }

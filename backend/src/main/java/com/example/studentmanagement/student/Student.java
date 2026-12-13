@@ -1,6 +1,8 @@
 package com.example.studentmanagement.student;
 
+import com.baomidou.mybatisplus.annotation.FieldStrategy;
 import com.baomidou.mybatisplus.annotation.IdType;
+import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableId;
 import com.baomidou.mybatisplus.annotation.TableName;
 import lombok.Data;
@@ -32,6 +34,11 @@ public class Student {
 
     private LocalDate enrollmentDate;
 
+    /**
+     * 关联的登录账号，null 表示未绑定。更新时允许置空（解绑），
+     * 因此需要显式声明「null 也参与更新」，MyBatis-Plus 默认会忽略 null 字段。
+     */
+    @TableField(updateStrategy = FieldStrategy.ALWAYS)
     private Long userAccountId;
 
     private Integer deleted;
