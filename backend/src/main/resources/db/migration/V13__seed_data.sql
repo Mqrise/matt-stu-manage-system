@@ -3,6 +3,9 @@
 -- 全部采用「仅在不存在时插入」的写法，可在已有数据的开发库上重复执行而不报错。
 -- 学期日期以 2026-2027 学年第一学期为「当前学期」，选课与成绩演示都围绕它；若当前日期落在该学期之外，
 -- 学生端「可选开课」会自然变空，属于预期行为。
+-- 关联口径：用于「取 id 关联」的 JOIN 一律带 deleted = 0，避免把软删除的账号/开课关联进来；
+-- WHERE NOT EXISTS 守卫刻意不带 deleted = 0，因为各业务表唯一键覆盖软删除行，
+-- 给守卫加过滤会在软删除数据存在时触发唯一键冲突，脚本就无法重复执行。
 
 -- 1. 班级
 INSERT INTO classroom (name, grade, head_teacher)
@@ -96,6 +99,6 @@ FROM (SELECT '20230101' AS student_no, 'CS101' AS course_code, '2025-2026 学年
 JOIN student s ON s.student_no = v.student_no AND s.deleted = 0
 JOIN course co ON co.code = v.course_code AND co.deleted = 0
 JOIN term t ON t.name = v.term_name AND t.deleted = 0
-JOIN user_account u ON u.username = v.username
-JOIN offering o ON o.course_id = co.id AND o.term_id = t.id AND o.teacher_id = u.id
+JOIN user_account u ON u.username = v.username AND u.deleted = 0
+JOIN offering o ON o.course_id = co.id AND o.term_id = t.id AND o.teacher_id = u.id AND o.deleted = 0
 WHERE NOT EXISTS (SELECT 1 FROM enrollment e WHERE e.student_id = s.id AND e.offering_id = o.id);
