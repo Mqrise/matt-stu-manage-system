@@ -27,7 +27,7 @@ public class AuthController {
 
     @PostMapping("/auth/login")
     public LoginResponse login(@Valid @RequestBody LoginRequest request) {
-        UserAccount account = authService.authenticate(request.username(), request.password());
+        UserAccount account = authService.authenticate(request.username(), request.password(), request.role());
         return new LoginResponse(jwtService.issue(account), "Bearer", jwtService.getExpirationSeconds());
     }
 

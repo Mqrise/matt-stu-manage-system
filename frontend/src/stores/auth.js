@@ -9,8 +9,8 @@ export const useAuthStore = defineStore('auth', () => {
 
   const isAuthenticated = computed(() => Boolean(token.value))
 
-  async function login(username, password) {
-    const { data } = await http.post('/auth/login', { username, password })
+  async function login(username, password, role) {
+    const { data } = await http.post('/auth/login', { username, password, role })
     token.value = data.token
     saveToken(data.token)
     return loadCurrentUser()

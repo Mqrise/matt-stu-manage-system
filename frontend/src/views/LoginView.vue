@@ -11,8 +11,19 @@ const route = useRoute()
 const formRef = ref()
 const loading = ref(false)
 const errorMessage = ref('')
-const isDev = import.meta.env.DEV
 const form = reactive({ username: '', password: '' })
+
+const loginRoles = [
+  { key: 'admin', label: '管理员', placeholder: '请输入管理员账号' },
+  { key: 'teacher', label: '教师', placeholder: '请输入教师账号（工号）' },
+  { key: 'student', label: '学生', placeholder: '请输入学生账号（学号）' }
+]
+const activeRole = ref(loginRoles[0])
+
+function pickRole(role) {
+  activeRole.value = role
+  errorMessage.value = ''
+}
 
 const rules = {
   username: [{ required: true, message: '请输入用户名', trigger: 'blur' }],
@@ -27,18 +38,6 @@ for (let i = decoCells.length; i < 12; i += 1) {
   decoCells.push({ code: i % 3 === 0 ? '空闲' : '', tone: '', blank: true })
 }
 
-const demoAccounts = [
-  { label: '管理员', username: 'admin' },
-  { label: '教师', username: 'teacher01' },
-  { label: '学生', username: 'student01' }
-]
-
-function fillDemo(account) {
-  form.username = account.username
-  form.password = '123456'
-  errorMessage.value = ''
-}
-
 async function submit() {
   const valid = await formRef.value.validate().catch(() => false)
   if (!valid) {
@@ -48,7 +47,7 @@ async function submit() {
   loading.value = true
   errorMessage.value = ''
   try {
-    const user = await auth.login(form.username.trim(), form.password)
+    const user = await auth.login(form.username.trim(), form.password, activeRole.value.key.toUpperCase())
     const redirect = typeof route.query.redirect === 'string' ? route.query.redirect : ''
     await router.replace(redirect || homeForRole(user.role))
   } catch (error) {
@@ -103,9 +102,25 @@ async function submit() {
         />
 
         <div class="field">
+          <span>登录身份</span>
+          <div class="seg roles" role="group" aria-label="登录身份">
+            <button
+              v-for="role in loginRoles"
+              :key="role.key"
+              type="button"
+              :class="{ on: activeRole.key === role.key }"
+              :aria-pressed="activeRole.key === role.key"
+              @click="pickRole(role)"
+            >
+              {{ role.label }}
+            </button>
+          </div>
+        </div>
+
+        <div class="field">
           <span>用户名</span>
           <el-form-item prop="username">
-            <el-input v-model="form.username" autocomplete="username" placeholder="请输入用户名" />
+            <el-input v-model="form.username" autocomplete="username" :placeholder="activeRole.placeholder" />
           </el-form-item>
         </div>
 
@@ -124,23 +139,6 @@ async function submit() {
         </div>
 
         <el-button type="primary" class="submit" :loading="loading" @click="submit">进入系统</el-button>
-
-        <template v-if="isDev">
-          <p class="hint">开发环境演示账号：admin / teacher01 / student01，密码均为 123456</p>
-          <div class="quick">
-            <span>快速填充</span>
-            <div class="seg">
-              <button
-                v-for="account in demoAccounts"
-                :key="account.username"
-                type="button"
-                @click="fillDemo(account)"
-              >
-                {{ account.label }}
-              </button>
-            </div>
-          </div>
-        </template>
       </el-form>
     </section>
   </div>
@@ -324,26 +322,6 @@ async function submit() {
   margin-top: 4px;
 }
 
-.hint {
-  margin: 14px 0 0;
-  font-size: 11.5px;
-  color: var(--pg-muted);
-}
-
-.quick {
-  border-top: 1px solid var(--pg-line);
-  padding-top: 13px;
-  margin-top: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.quick > span {
-  font-size: 11.5px;
-  color: var(--pg-muted);
-}
-
 .seg {
   display: flex;
   border: 1px solid var(--pg-line);
@@ -351,16 +329,21 @@ async function submit() {
   overflow: hidden;
 }
 
+.seg.roles {
+  margin-bottom: 16px;
+}
+
 .seg button {
   flex: 1;
-  height: 32px;
+  height: 36px;
   font: inherit;
-  font-size: 12px;
+  font-size: 12.5px;
   color: var(--pg-ink2);
   background: #fff;
   border: 0;
   border-left: 1px solid var(--pg-line);
   cursor: pointer;
+  transition: background 0.15s, color 0.15s;
 }
 
 .seg button:first-child {
@@ -369,6 +352,17 @@ async function submit() {
 
 .seg button:hover {
   background: #f7f9fc;
+}
+
+.seg button.on {
+  background: var(--pg-ink);
+  color: #fff;
+  font-weight: 500;
+  box-shadow: inset 0 0 0 1px var(--pg-ink);
+}
+
+.seg button.on:hover {
+  background: var(--pg-ink);
 }
 
 @media (max-width: 1120px) {

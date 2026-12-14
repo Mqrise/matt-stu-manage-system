@@ -85,6 +85,29 @@ class AuthApiTest {
     }
 
     @Test
+    void 所选身份与账号角色一致时登录成功() throws Exception {
+        mockMvc.perform(loginRequest(ADMIN_USERNAME, ADMIN_PASSWORD, "ADMIN"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.token").isNotEmpty());
+    }
+
+    @Test
+    void 所选身份与账号角色不一致时返回403并提示正确身份() throws Exception {
+        mockMvc.perform(loginRequest("student01", ADMIN_PASSWORD, "ADMIN"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"))
+                .andExpect(jsonPath("$.message").value("该账号是学生账号，请选择「学生」身份登录"));
+    }
+
+    @Test
+    void 登录身份不合法返回400() throws Exception {
+        mockMvc.perform(loginRequest(ADMIN_USERNAME, ADMIN_PASSWORD, "PRINCIPAL"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_PARAMETER"))
+                .andExpect(jsonPath("$.message").value("登录身份不合法"));
+    }
+
+    @Test
     void 无token访问受保护接口返回401() throws Exception {
         mockMvc.perform(get("/api/me"))
                 .andExpect(status().isUnauthorized())
@@ -133,9 +156,15 @@ class AuthApiTest {
 
     private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder loginRequest(
             String username, String password) {
+        return loginRequest(username, password, null);
+    }
+
+    private org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder loginRequest(
+            String username, String password, String role) {
+        String roleField = role == null ? "" : ",\"role\":\"" + role + "\"";
         return post("/api/auth/login")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("{\"username\":\"" + username + "\",\"password\":\"" + password + "\"}");
+                .content("{\"username\":\"" + username + "\",\"password\":\"" + password + "\"" + roleField + "}");
     }
 
     private String expiredToken() {
