@@ -62,10 +62,6 @@ const rules = {
   status: [{ required: true, message: '请选择学籍状态', trigger: 'change' }]
 }
 
-function genderLabel(row) {
-  return GENDER_LABELS[row.gender] || row.gender
-}
-
 function statusLabel(status) {
   const option = STATUS_OPTIONS.find((item) => item.value === status)
   return option ? option.label : status
