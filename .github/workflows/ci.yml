@@ -3,7 +3,22 @@ name: CI
 on:
   push:
     branches: [master]
+    paths-ignore:
+      - '**.md'
+      - 'prototype/**'
+      - '.scratch/**'
+      - '.screenshots/**'
   pull_request:
+    paths-ignore:
+      - '**.md'
+      - 'prototype/**'
+      - '.scratch/**'
+      - '.screenshots/**'
+
+# 同一分支连续推送时取消上一轮未完成的运行，避免排队浪费
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   backend:
